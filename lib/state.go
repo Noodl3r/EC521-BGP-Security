@@ -6,7 +6,7 @@
 package lib
 
 var (
-	Network  []AutonomousSystem // live set of Autonomous Systems
+	Network  map[int]*AutonomousSystem // live set of Autonomous Systems indexed with the ASN
 	EventLog []LogEntry         // chronological simulation event log
 	Tick     int                // monotonically-increasing simulation clock
 )
