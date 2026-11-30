@@ -215,11 +215,23 @@ func InPath(path []int, asn int) bool {
 
 // ── Network Builder ───────────────────────────────────────────────────────────
 
-// AddPeer appends a new IDLE peer entry to the AS at index ai.
+// AddPeer appends a new IDLE peer entry to the AS with asn sourceASN.
 func AddPeer(sourceASN int, peerASN int, ebgp bool) {
 	lib.Network[sourceASN].Peers = append(lib.Network[sourceASN].Peers, lib.Peer{
 		ASN: peerASN, State: lib.Idle, EBGP: ebgp,
 	})
+}
+
+// AddAutonomousSystem creates a new autonomous system and adds it to lib.Network.
+// Additionally, adds local routes for all prefixes.
+func AddAutonomousSystem(asn int, name string, description string, rid string, prefixes []string){
+	lib.Network[asn] = &lib.AutonomousSystem{
+		ASN: asn, Name: name, Desc: description, RID: rid,
+		Alive: true, Prefixes: prefixes,
+	}
+	for prefixIndex := range prefixes {
+		AddLocalRoute(asn,prefixes[prefixIndex])
+	}
 }
 
 // AddLocalRoute installs a LOCAL-origin route into Network[ai]'s RIB.
@@ -262,45 +274,24 @@ func InitSim() {
 	lib.Tick = 0
 
 	// ── AS1: Tier-1 ISP ─────────────────────────────────────────────────
-	lib.Network[1] = &lib.AutonomousSystem{
-		ASN: 1, Name: "AS1-TierOne-ISP", RID: "1.1.1.1",
-		Desc: "Tier-1 Internet Service Provider", Alive: true,
-		Prefixes: []string{"10.0.0.0/8"},
-	}
-	AddLocalRoute(1, "10.0.0.0/8")
+	AddAutonomousSystem(1,"AS1-TierOne-ISP","Tier-1 Internet Service Provider",
+	"1.1.1.1",[]string{"10.0.0.0/8"})
 
 	// ── AS2: Regional ISP ────────────────────────────────────────────────
-	lib.Network[2] = &lib.AutonomousSystem{
-		ASN: 2, Name: "AS2-Regional-ISP", RID: "2.2.2.2",
-		Desc: "Regional Internet Service Provider", Alive: true,
-		Prefixes: []string{"172.16.0.0/16"},
-	}
-	AddLocalRoute(2, "172.16.0.0/16")
+	AddAutonomousSystem(2,"AS2-Regional-ISP","Regional Internet Service Provider",
+	"2.2.2.2",[]string{"172.16.0.0/16"})
 
 	// ── AS3: Enterprise A ────────────────────────────────────────────────
-	lib.Network[3] = &lib.AutonomousSystem{
-		ASN: 3, Name: "AS3-Enterprise-A", RID: "3.3.3.3",
-		Desc: "Enterprise network, customer of AS1", Alive: true,
-		Prefixes: []string{"192.168.1.0/24"},
-	}
-	AddLocalRoute(3, "192.168.1.0/24")
+	AddAutonomousSystem(3,"AS3-Enterprise-A","Enterprise network, customer of AS1",
+	"3.3.3.3",[]string{"192.168.1.0/24"})
 
 	// ── AS4: Enterprise B ────────────────────────────────────────────────
-	lib.Network[4] = &lib.AutonomousSystem{
-		ASN: 4, Name: "AS4-Enterprise-B", RID: "4.4.4.4",
-		Desc: "Enterprise network, customer of AS2", Alive: true,
-		Prefixes: []string{"192.168.2.0/24"},
-	}
-	AddLocalRoute(4, "192.168.2.0/24")
+	AddAutonomousSystem(4,"AS4-Enterprise-B","Enterprise network, customer of AS2",
+	"4.4.4.4",[]string{"192.168.2.0/24"})
 
 	// ── AS5: Data Centre / CDN ───────────────────────────────────────────
-	lib.Network[5] = &lib.AutonomousSystem{
-		ASN: 5, Name: "AS5-DataCenter-CDN", RID: "5.5.5.5",
-		Desc: "Content Delivery Network / Data Centre", Alive: true,
-		Prefixes: []string{"203.0.113.0/24", "198.51.100.0/24"},
-	}
-	AddLocalRoute(5, "203.0.113.0/24")
-	AddLocalRoute(5, "198.51.100.0/24")
+	AddAutonomousSystem(5,"AS5-Datacenter-CDN","Content Delivery Network / Data Centre",
+	"5.5.5.5",[]string{"203.0.113.0/24", "198.51.100.0/24"})
 
 	// ── eBGP peering pairs (both directions must be registered) ──────────
 	AddPeer(1, 2, true)
