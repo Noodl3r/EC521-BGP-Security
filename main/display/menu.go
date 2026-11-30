@@ -82,14 +82,13 @@ func ShowSessions() {
 		"---------------+------+------+\n" + lib.RST)
 
 	for i := range lib.Network {
-		for p := range lib.Network[i].Peers {
-			pe := &lib.Network[i].Peers[p]
+		for peerASN,peer := range lib.Network[i].Peers {
 			peerName := "Unknown"
-			if j := util.FindAS(pe.ASN); j >= 0 {
+			if j := util.FindAS(peerASN); j >= 0 {
 				peerName = lib.Network[j].Name
 			}
 			typeStr := "iBGP"
-			if pe.EBGP {
+			if peer.EBGP {
 				typeStr = "eBGP"
 			}
 			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-18s"+lib.CYN+" | "+lib.RST+
@@ -97,8 +96,8 @@ func ShowSessions() {
 				lib.Network[i].Name, peerName, typeStr)
 			fmt.Printf("%s%-13s%s"+lib.CYN+" | "+lib.RST+"%-4d"+lib.CYN+
 				" | "+lib.RST+"%-4d"+lib.CYN+" |\n"+lib.RST,
-				util.StateColor(pe.State), util.StateStr(pe.State), lib.RST,
-				pe.Sent, pe.Recv)
+				util.StateColor(peer.State), util.StateStr(peer.State), lib.RST,
+				peer.Sent, peer.Recv)
 		}
 	}
 	fmt.Printf(lib.CYN +

@@ -182,10 +182,8 @@ func FindAS(asn int) int {
 // FindPeer returns the index of the peer slot in Network[sourceASN] that represents
 // a session to peerASN.  Returns -1 if the peer is not configured.
 func FindPeer(sourceASN int, peerASN int) int {
-	for p := range lib.Network[sourceASN].Peers {
-		if lib.Network[sourceASN].Peers[p].ASN == peerASN {
-			return p
-		}
+	if _, ok := lib.Network[sourceASN].Peers[peerASN]; ok {
+		return peerASN
 	}
 	return -1
 }
@@ -217,9 +215,9 @@ func InPath(path []int, asn int) bool {
 
 // AddPeer appends a new IDLE peer entry to the AS with asn sourceASN.
 func AddPeer(sourceASN int, peerASN int, ebgp bool) {
-	lib.Network[sourceASN].Peers = append(lib.Network[sourceASN].Peers, lib.Peer{
+	lib.Network[sourceASN].Peers[peerASN] = &lib.Peer{
 		ASN: peerASN, State: lib.Idle, EBGP: ebgp,
-	})
+	}
 }
 
 // AddAutonomousSystem creates a new autonomous system and adds it to lib.Network.
@@ -227,7 +225,7 @@ func AddPeer(sourceASN int, peerASN int, ebgp bool) {
 func AddAutonomousSystem(asn int, name string, description string, rid string, prefixes []string){
 	lib.Network[asn] = &lib.AutonomousSystem{
 		ASN: asn, Name: name, Desc: description, RID: rid,
-		Alive: true, Prefixes: prefixes,
+		Alive: true, Prefixes: prefixes, Peers: make(map[int]*lib.Peer),
 	}
 	for prefixIndex := range prefixes {
 		AddLocalRoute(asn,prefixes[prefixIndex])
@@ -318,51 +316,50 @@ func InitSim() {
 func BGPEstablish() {
 	LogAdd("=== BGP Session Establishment Phase ===", 0)
 
-	for _, net := range lib.Network {
+	for sourceASN, net := range lib.Network {
 		if !net.Alive {
 			continue
 		}
-		for peerIndex := range net.Peers {
-			pe := &net.Peers[peerIndex]
-			if pe.State != lib.Idle {
+		for peerASN, peer := range net.Peers {
+			if peer.State != lib.Idle {
 				continue
 			}
-			j := FindAS(pe.ASN)
+			j := FindAS(peerASN)
 			if j < 0 {
 				continue
 			}
-			q := FindPeer(j, net.ASN)
+			q := FindPeer(peerASN, sourceASN)
 			if q < 0 {
 				continue
 			}
 
 			// ── IDLE → CONNECT ────────────────────────────────────────────
-			pe.State = lib.Connect
-			lib.Network[j].Peers[q].State = lib.Connect
+			peer.State = lib.Connect
+			lib.Network[peerASN].Peers[sourceASN].State = lib.Connect
 			LogAdd(fmt.Sprintf("[TCP] AS%d initiated TCP connection to AS%d",
-				net.ASN, pe.ASN), 0)
+				sourceASN, peerASN), 0)
 
 			// ── CONNECT → OPENSENT ────────────────────────────────────────
-			pe.State = lib.OpenSent
+			peer.State = lib.OpenSent
 			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				net.ASN, pe.ASN, net.RID), 4)
-			pe.Sent++
+				sourceASN, peerASN, net.RID), 4)
+			peer.Sent++
 
-			lib.Network[j].Peers[q].State = lib.OpenSent
+			lib.Network[peerASN].Peers[sourceASN].State = lib.OpenSent
 			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				pe.ASN, net.ASN, net.RID), 4)
-			lib.Network[j].Peers[q].Sent++
-			pe.Recv++
+				peerASN, sourceASN, net.RID), 4)
+			lib.Network[peerASN].Peers[sourceASN].Sent++
+			peer.Recv++
 
 			// ── OPENSENT → ESTABLISHED ────────────────────────────────────
-			pe.State = lib.Established
-			lib.Network[j].Peers[q].State = lib.Established
-			pe.Sent++
-			pe.Recv++
-			lib.Network[j].Peers[q].Sent++
-			lib.Network[j].Peers[q].Recv++
+			peer.State = lib.Established
+			lib.Network[peerASN].Peers[sourceASN].State = lib.Established
+			peer.Sent++
+			peer.Recv++
+			lib.Network[peerASN].Peers[sourceASN].Sent++
+			lib.Network[peerASN].Peers[sourceASN].Recv++
 			LogAdd(fmt.Sprintf("[KEEPALIVE] AS%d <--> AS%d  ==> ESTABLISHED",
-				net.ASN, pe.ASN), 3)
+				sourceASN, peerASN), 3)
 		}
 	}
 	LogAdd("=== All BGP sessions are now ESTABLISHED ===", 3)
@@ -438,11 +435,11 @@ func BGPAdvertise() {
 			if !r.Valid || r.Src != "LOCAL" {
 				continue
 			}
-			for p := range net.Peers {
-				if net.Peers[p].State != lib.Established {
+			for peerASN,peer := range net.Peers {
+				if peer.State != lib.Established {
 					continue
 				}
-				if j := FindAS(net.Peers[p].ASN); j >= 0 {
+				if j := FindAS(peerASN); j >= 0 {
 					BGPSend(asn, j, r)
 				}
 			}
@@ -460,11 +457,11 @@ func BGPAdvertise() {
 				if !r.Valid {
 					continue
 				}
-				for p := range net.Peers {
-					if net.Peers[p].State != lib.Established {
+				for peerASN,peer := range net.Peers {
+					if peer.State != lib.Established {
 						continue
 					}
-					if j := FindAS(net.Peers[p].ASN); j >= 0 {
+					if j := FindAS(peerASN); j >= 0 {
 						BGPSend(asn, j, r)
 					}
 				}
@@ -593,17 +590,17 @@ func SimHijack(atkASN int, victimPfx string) {
 		lib.Network[ai].Routes[ri] = fake
 	}
 
-	for p := range lib.Network[ai].Peers {
-		if lib.Network[ai].Peers[p].State != lib.Established {
+	for peerASN,peer := range lib.Network[ai].Peers {
+		if peer.State != lib.Established {
 			continue
 		}
-		j := FindAS(lib.Network[ai].Peers[p].ASN)
+		j := FindAS(peerASN)
 		if j < 0 {
 			continue
 		}
 		BGPSend(ai, j, fake)
 		LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s propagated to AS%d",
-			victimPfx, lib.Network[ai].Peers[p].ASN), 2)
+			victimPfx, peerASN), 2)
 	}
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
 }
@@ -617,19 +614,18 @@ func SimBlackhole(tgtASN int) {
 		return
 	}
 
-	for p := range lib.Network[ti].Peers {
-		pe := &lib.Network[ti].Peers[p]
-		if pe.State != lib.Established {
+	for peerASN,peer := range lib.Network[ti].Peers {
+		if peer.State != lib.Established {
 			continue
 		}
-		j := FindAS(pe.ASN)
+		j := FindAS(peerASN)
 		if j < 0 {
 			continue
 		}
 		q := FindPeer(j, tgtASN)
 		LogAdd(fmt.Sprintf("[NOTIFICATION] AS%d --> AS%d  CEASE (session terminated)",
-			tgtASN, pe.ASN), 2)
-		pe.State = lib.Idle
+			tgtASN, peerASN), 2)
+		peer.State = lib.Idle
 		if q >= 0 {
 			lib.Network[j].Peers[q].State = lib.Idle
 		}
