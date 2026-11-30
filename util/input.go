@@ -230,6 +230,7 @@ func AddAutonomousSystem(asn int, name string, description string, rid string, p
 	for prefixIndex := range prefixes {
 		AddLocalRoute(asn,prefixes[prefixIndex])
 	}
+	lib.SystemDisplayOrder = append(lib.SystemDisplayOrder,asn)
 }
 
 // AddLocalRoute installs a LOCAL-origin route into Network[ai]'s RIB.
@@ -268,6 +269,7 @@ func AddLocalRoute(asn int, prefix string) {
 // [AS5 DataCenter/CDN] <──eBGP──/
 func InitSim() {
 	lib.Network = make(map[int]*lib.AutonomousSystem)
+	lib.SystemDisplayOrder = nil
 	lib.EventLog = nil
 	lib.Tick = 0
 
@@ -316,11 +318,11 @@ func InitSim() {
 func BGPEstablish() {
 	LogAdd("=== BGP Session Establishment Phase ===", 0)
 
-	for sourceASN, net := range lib.Network {
-		if !net.Alive {
+	for sourceASN, system := range lib.Network {
+		if !system.Alive {
 			continue
 		}
-		for peerASN, peer := range net.Peers {
+		for peerASN, peer := range system.Peers {
 			if peer.State != lib.Idle {
 				continue
 			}
@@ -342,12 +344,12 @@ func BGPEstablish() {
 			// ── CONNECT → OPENSENT ────────────────────────────────────────
 			peer.State = lib.OpenSent
 			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				sourceASN, peerASN, net.RID), 4)
+				sourceASN, peerASN, system.RID), 4)
 			peer.Sent++
 
 			lib.Network[peerASN].Peers[sourceASN].State = lib.OpenSent
 			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				peerASN, sourceASN, net.RID), 4)
+				peerASN, sourceASN, system.RID), 4)
 			lib.Network[peerASN].Peers[sourceASN].Sent++
 			peer.Recv++
 
@@ -425,17 +427,17 @@ func BGPSend(sourceASN int, targetASN int, src lib.Route) {
 func BGPAdvertise() {
 	LogAdd("=== BGP Route Advertisement ===", 0)
 
-	for asn, net := range lib.Network {
-		if !net.Alive {
+	for asn,system := range lib.Network {
+		if !system.Alive {
 			continue
 		}
-		snapshot := make([]lib.Route, len(net.Routes))
-		copy(snapshot, net.Routes)
+		snapshot := make([]lib.Route, len(system.Routes))
+		copy(snapshot, system.Routes)
 		for _, r := range snapshot {
 			if !r.Valid || r.Src != "LOCAL" {
 				continue
 			}
-			for peerASN,peer := range net.Peers {
+			for peerASN,peer := range system.Peers {
 				if peer.State != lib.Established {
 					continue
 				}
@@ -447,17 +449,17 @@ func BGPAdvertise() {
 	}
 
 	for pass := 0; pass < 5; pass++ {
-		for asn,net := range lib.Network {
-			if !net.Alive {
+		for asn,system := range lib.Network {
+			if !system.Alive {
 				continue
 			}
-			snapshot := make([]lib.Route, len(net.Routes))
-			copy(snapshot, net.Routes)
+			snapshot := make([]lib.Route, len(system.Routes))
+			copy(snapshot, system.Routes)
 			for _, r := range snapshot {
 				if !r.Valid {
 					continue
 				}
-				for peerASN,peer := range net.Peers {
+				for peerASN,peer := range system.Peers {
 					if peer.State != lib.Established {
 						continue
 					}
