@@ -49,7 +49,13 @@ func (s *Store) Enroll(asn int) (*Cert, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.certs[asn] = cert
+	publicCert := &Cert{
+		X509: cert.X509,
+		ASN:  cert.ASN,
+		Key:  nil,
+		Pem:  cert.Pem,
+	}
+	s.certs[asn] = publicCert
 	return cert, nil
 }
 
