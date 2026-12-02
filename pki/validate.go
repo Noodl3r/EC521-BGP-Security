@@ -26,7 +26,7 @@ func parsePrefix(p string) (netip.Prefix, error) {
 
 // covers reports whether roaPfx contains (or equals) annPfx.
 func covers(roaPfx, annPfx netip.Prefix) bool {
-	return roaPfx.Contains(annPfx.Masked().Addr())
+	return roaPfx.Bits() <= annPfx.Bits() && roaPfx.Contains(annPfx.Masked().Addr())
 }
 
 // RouteOriginValidation returns the ROV verdict for a claimed
