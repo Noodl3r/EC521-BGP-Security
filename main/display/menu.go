@@ -9,6 +9,7 @@ import (
 	"bgpsim/lib"
 	"bgpsim/util"
 	"fmt"
+	"strings"
 )
 
 // ── ShowTopology ──────────────────────────────────────────────────────────────
@@ -35,9 +36,9 @@ func ShowTopology() {
 
 	fmt.Printf(lib.BOLD + "  AS Summary Table:\n\n" + lib.RST)
 	fmt.Printf(lib.CYN +
-		"  +--------+--------------------+------------+--------------------------+\n" +
-		"  |  ASN   | Name               | Router-ID  | Owned Prefixes           |\n" +
-		"  +--------+--------------------+------------+--------------------------+\n" + lib.RST)
+		"  +--------+--------------------+------------+--------------------------+------+\n" +
+		"  |  ASN   | Name               | Router-ID  | Owned Prefixes           | PKI  |\n" +
+		"  +--------+--------------------+------------+--------------------------+------+\n" + lib.RST)
 
 	for i := range lib.Network {
 		statusColor := lib.GRN
@@ -48,24 +49,28 @@ func ShowTopology() {
 		if len(lib.Network[i].Prefixes) > 0 {
 			firstPfx = lib.Network[i].Prefixes[0]
 		}
+		pkiCell := lib.DIM + "  --" + lib.RST
+		if lib.Network[i].PKIEnabled {
+			pkiCell = lib.GRN + "RPKI" + lib.RST
+		}
 		fmt.Printf(lib.CYN+"  | "+lib.RST+"%sAS%-5d%s"+lib.CYN+" | "+lib.RST+
 			"%-18s"+lib.CYN+" | "+lib.RST+"%-10s"+lib.CYN+" | "+lib.RST+
-			"%-24s"+lib.CYN+" |\n"+lib.RST,
+			"%-24s"+lib.CYN+" | "+lib.RST+"%s"+lib.CYN+" |\n"+lib.RST,
 			statusColor, lib.Network[i].ASN, lib.RST,
-			lib.Network[i].Name, lib.Network[i].RID, firstPfx)
+			lib.Network[i].Name, lib.Network[i].RID, firstPfx, pkiCell)
 		for p := 1; p < len(lib.Network[i].Prefixes); p++ {
 			fmt.Printf(lib.CYN+
 				"  |        |                    |            | "+lib.RST+
-				"%-24s"+lib.CYN+" |\n"+lib.RST, lib.Network[i].Prefixes[p])
+				"%-24s"+lib.CYN+" |      |\n"+lib.RST, lib.Network[i].Prefixes[p])
 		}
 		if !lib.Network[i].Alive {
 			fmt.Printf(lib.CYN +
 				"  |        |                    |            | " + lib.RED +
-				"** OFFLINE / BLACKHOLED **  " + lib.RST + lib.CYN + "|\n" + lib.RST)
+				"** OFFLINE / BLACKHOLED **  " + lib.RST + lib.CYN + "|      |\n" + lib.RST)
 		}
 	}
 	fmt.Printf(lib.CYN +
-		"  +--------+--------------------+------------+--------------------------+\n" + lib.RST)
+		"  +--------+--------------------+------------+--------------------------+------+\n" + lib.RST)
 }
 
 // ── ShowSessions ──────────────────────────────────────────────────────────────
@@ -150,11 +155,15 @@ func ShowRoutes() {
 			case "HIJACK":
 				srcColor = lib.RED
 			}
+			mark := ""
+			if lib.Network[i].ROACache[rt.Prefix] {
+				mark = lib.MAG + " ROA-INVALID" + lib.RST
+			}
 			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
 				"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
-				"%-5d"+lib.CYN+" |\n"+lib.RST,
+				"%-5d"+lib.CYN+" |"+lib.RST+"%s\n",
 				rt.Prefix, util.PathToStr(rt.Path),
-				srcColor, rt.Src, lib.RST, rt.LocalPref)
+				srcColor, rt.Src, lib.RST, rt.LocalPref, mark)
 		}
 		if shown == 0 {
 			fmt.Printf("  |  (no routes — run BGP advertisement first)" +
@@ -167,7 +176,8 @@ func ShowRoutes() {
 	fmt.Printf(lib.DIM + "\n  Source: " + lib.RST +
 		lib.GRN + "LOCAL" + lib.RST + " = owned  |  " +
 		lib.CYN + "eBGP" + lib.RST + " = learned externally  |  " +
-		lib.RED + "HIJACK" + lib.RST + " = fraudulent announcement\n" + lib.RST)
+		lib.RED + "HIJACK" + lib.RST + " = fraudulent announcement  |  " +
+		lib.MAG + "ROA-INVALID" + lib.RST + " = failed RPKI validation (legacy origin)\n" + lib.RST)
 }
 
 // ── ShowLogs ──────────────────────────────────────────────────────────────────
@@ -193,6 +203,61 @@ func ShowLogs() {
 		lib.GRN+"OK "+lib.RST+
 		lib.BLU+"BGP\n"+lib.RST,
 		len(lib.EventLog)-start, len(lib.EventLog))
+}
+
+// ── ShowPKI ───────────────────────────────────────────────────────────────────
+
+// ShowPKI prints the RPKI trust store: the CA, enrolled AS certificates,
+// and the published ROA repository.
+func ShowPKI() {
+	util.Hdr("RPKI / PKI TRUST STORE")
+	if lib.RPKI == nil {
+		fmt.Printf(lib.RED + "  RPKI trust store not initialised.\n" + lib.RST)
+		return
+	}
+
+	fmt.Printf(lib.BOLD + "  Trust Anchor:\n\n" + lib.RST)
+	fmt.Printf("    CA : "+lib.CYN+"%s"+lib.RST+"\n", lib.RPKI.CA.Subject.CommonName)
+	fmt.Printf("    ROV enforcement: ")
+	if lib.ROVEnabled {
+		fmt.Printf(lib.GRN + "ON" + lib.RST + "\n\n")
+	} else {
+		fmt.Printf(lib.RED + "OFF" + lib.RST + "\n\n")
+	}
+
+	fmt.Printf(lib.BOLD + "  Enrolled AS Certificates:\n\n" + lib.RST)
+	fmt.Printf(lib.CYN +
+		"  +--------+--------------------------------------+\n" +
+		"  |  ASN   | Certificate Fingerprint              |\n" +
+		"  +--------+--------------------------------------+\n" + lib.RST)
+	for i := range lib.Network {
+		a := &lib.Network[i]
+		if !a.PKIEnabled {
+			continue
+		}
+		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-5d"+lib.CYN+" | "+lib.RST+
+			lib.GRN+"%-36s"+lib.RST+lib.CYN+" |\n"+lib.RST, a.ASN, a.KeyFP)
+	}
+	fmt.Printf(lib.CYN +
+		"  +--------+--------------------------------------+\n" + lib.RST)
+
+	fmt.Printf(lib.BOLD + "\n  Published ROAs (Route Origin Authorisations):\n\n" + lib.RST)
+	fmt.Printf(lib.CYN +
+		"  +--------+---------------------+---------+-------------------+\n" +
+		"  |  ASN   | Prefix              | MaxLen  | Expires           |\n" +
+		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
+	for _, r := range lib.RPKI.ROAs() {
+		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-5d"+lib.CYN+" | "+lib.RST+
+			"%-19s"+lib.CYN+" | "+lib.RST+"/%-6d"+lib.CYN+" | "+lib.RST+
+			"%-17s"+lib.CYN+" |\n"+lib.RST,
+			r.ASN, r.Prefix, r.MaxLen, r.Expires.Format("2006-01-02 15:04"))
+	}
+	fmt.Printf(lib.CYN +
+		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
+	fmt.Printf(lib.DIM + "\n  Verdicts: " + lib.RST +
+		lib.GRN + "VALID" + lib.RST + " = ROA authorises origin  |  " +
+		lib.RED + "INVALID" + lib.RST + " = ROA covers prefix, origin not authorised  |  " +
+		lib.DIM + "NOTFOUND" + lib.RST + " = no covering ROA (accepted)\n" + lib.RST)
 }
 
 // ── ShowPkt ───────────────────────────────────────────────────────────────────
@@ -267,11 +332,20 @@ func ShowMenu() {
 		"   9)  Simulate BGP Blackhole                          " + lib.CYN + "|\n" + lib.RST)
 
 	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
+		"  PKI / RPKI ───────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
+		"  12)  RPKI / PKI Trust Store                         " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
+		"  13)  Enable PKI for an AS                           " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
+		"  14)  Run Secured Hijack Demo                        " + lib.CYN + "|\n" + lib.RST)
+
+	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
 		"  SYSTEM ──────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"  10)  Restore Network to Normal State                 " + lib.CYN + "|\n" + lib.RST)
+		"  15)  Restore Network to Normal State                 " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"  11)  Exit                                            " + lib.CYN + "|\n" + lib.RST)
+		"  16)  Exit                                            " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN +
 		"  +=============================================================+\n" + lib.RST)
 	fmt.Printf(lib.BOLD + "Enter choice: " + lib.RST)
@@ -352,6 +426,84 @@ func DoBlackhole() {
 		"\n  Blackhole applied.  AS%d is now unreachable.\n"+lib.RST, tgt)
 }
 
+// DoEnablePKI handles option 13: enroll a legacy AS in the RPKI.
+func DoEnablePKI() {
+	util.Hdr("ENABLE PKI FOR AN AS")
+	fmt.Printf("  Legacy (unenrolled) ASes:\n")
+	any := false
+	for i := range lib.Network {
+		if !lib.Network[i].PKIEnabled {
+			fmt.Printf("    AS%d  %s\n", lib.Network[i].ASN, lib.Network[i].Name)
+			any = true
+		}
+	}
+	if !any {
+		fmt.Printf(lib.GRN + "  All ASes are already enrolled in the RPKI.\n" + lib.RST)
+		return
+	}
+	fmt.Printf("\n  Enter AS number to enroll: ")
+	asn, err := util.ReadInt()
+	if err != nil {
+		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
+		return
+	}
+	if util.EnablePKI(asn) {
+		fmt.Printf(lib.GRN+
+			"\n  AS%d enrolled — certificate issued and ROAs published.\n"+lib.RST, asn)
+		fmt.Printf("  Run option 6 (Route Advertisement) to re-converge under ROV.\n")
+	} else {
+		fmt.Printf(lib.RED+
+			"\n  Could not enroll AS%d (unknown, offline, or already enrolled).\n"+lib.RST, asn)
+	}
+}
+
+// DoSecuredHijack handles option 14: a guided demo that injects a
+// hijack against a PKI-protected prefix and shows the RPKI verdict.
+func DoSecuredHijack() {
+	util.Hdr("SECURED HIJACK DEMO (RPKI)")
+	fmt.Printf("  PKI-protected victim ASes:\n")
+	for i := range lib.Network {
+		if lib.Network[i].PKIEnabled && lib.Network[i].Alive {
+			fmt.Printf("    AS%d  %-22s  prefixes: %s\n",
+				lib.Network[i].ASN, lib.Network[i].Name,
+				strings.Join(lib.Network[i].Prefixes, ", "))
+		}
+	}
+	fmt.Printf("\n  Enter victim AS number: ")
+	victim, err := util.ReadInt()
+	if err != nil {
+		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
+		return
+	}
+	vi := util.FindAS(victim)
+	if vi < 0 || !lib.Network[vi].PKIEnabled {
+		fmt.Printf(lib.RED +
+			"  Victim must be a live PKI-enabled AS (see list above).\n" + lib.RST)
+		return
+	}
+	pfx := lib.Network[vi].Prefixes[0]
+
+	fmt.Printf("  Enter attacker AS number (any other live AS): ")
+	atk, err := util.ReadInt()
+	if err != nil || atk == victim {
+		fmt.Printf(lib.RED + "  Invalid attacker.\n" + lib.RST)
+		return
+	}
+	if util.FindAS(atk) < 0 {
+		fmt.Printf(lib.RED + "  Attacker AS not found or offline.\n" + lib.RST)
+		return
+	}
+
+	fmt.Printf(lib.BOLD+"\n  Injecting hijack: AS%d falsely originates %s (owned by AS%d)...\n\n"+lib.RST,
+		atk, pfx, victim)
+	util.SimHijack(atk, pfx)
+
+	fmt.Printf(lib.GRN + "\n  Demo complete.  Interpretation:\n" + lib.RST)
+	fmt.Printf("    - Attacker PKI-enabled : UPDATE REJECTED — ROA INVALID (see log, option 4)\n")
+	fmt.Printf("    - Attacker legacy      : UPDATE accepted but FLAGGED ROA-invalid\n")
+	fmt.Printf("      (option 3 marks flagged routes; option 13 closes this gap)\n")
+}
+
 // ── Run ───────────────────────────────────────────────────────────────────────
 
 // Run starts the interactive simulation loop.
@@ -363,7 +515,7 @@ func Run() {
 		choice, err := util.ReadInt()
 		if err != nil {
 			fmt.Printf(lib.RED +
-				"  Invalid input — please enter a number between 1 and 12.\n" + lib.RST)
+				"  Invalid input — please enter a number between 1 and 16.\n" + lib.RST)
 			util.PauseKey()
 			continue
 		}
@@ -402,11 +554,20 @@ func Run() {
 		case 9:
 			DoBlackhole()
 			util.PauseKey()
-		case 10:
+		case 12:
+			ShowPKI()
+			util.PauseKey()
+		case 13:
+			DoEnablePKI()
+			util.PauseKey()
+		case 14:
+			DoSecuredHijack()
+			util.PauseKey()
+		case 15:
 			util.Restore()
 			fmt.Printf(lib.GRN + "\n  Network restored to default state.\n" + lib.RST)
 			util.PauseKey()
-		case 11:
+		case 16:
 			fmt.Printf(lib.CYN + "\n  Goodbye!  BGP Simulation terminated.\n\n" + lib.RST)
 			return
 		default:

@@ -1,0 +1,102 @@
+/*
+ * pki/store.go
+ * The RPKI trust store: the certificate authority, enrolled AS
+ * certificates, and the published ROA repository.
+ *
+ * Routers consult the store (via validate.go) before accepting BGP
+ * UPDATEs — this is the simulated equivalent of a router's RPKI
+ * cache fed by the RPKI-to-Router (RTR) protocol (RFC 6810).
+ */
+package pki
+
+import (
+	"crypto/ecdsa"
+	"crypto/x509"
+	"fmt"
+	"sort"
+)
+
+// Store is the RPKI trust store for the whole simulation.
+type Store struct {
+	CA    *x509.Certificate // trust-anchor root certificate
+	caKey *ecdsa.PrivateKey // CA signing key (never leaves the CA)
+	certs map[int]*Cert     // enrolled ASN -> private-key-holding cert
+	roas  []*ROA            // published, verified ROAs
+}
+
+// NewStore creates a trust store with a freshly generated CA.
+func NewStore() (*Store, error) {
+	ca, key, err := NewCA()
+	if err != nil {
+		return nil, err
+	}
+	return &Store{
+		CA:    ca,
+		caKey: key,
+		certs: make(map[int]*Cert),
+	}, nil
+}
+
+// Enroll generates a key pair for asn and issues it a certificate
+// signed by the trust anchor.  Returns the key-holding Cert, which
+// must be handed to the owning AS only.
+func (s *Store) Enroll(asn int) (*Cert, error) {
+	key, err := GenerateKey()
+	if err != nil {
+		return nil, err
+	}
+	cert, err := IssueCert(s.CA, s.caKey, asn, &key.PublicKey, key)
+	if err != nil {
+		return nil, err
+	}
+	publicCert := &Cert{
+		X509: cert.X509,
+		ASN:  cert.ASN,
+		Key:  nil,
+		Pem:  cert.Pem,
+	}
+	s.certs[asn] = publicCert
+	return cert, nil
+}
+
+// Enrolled reports whether asn holds a certificate in this store.
+func (s *Store) Enrolled(asn int) bool {
+	_, ok := s.certs[asn]
+	return ok
+}
+
+// Cert returns the key-holding certificate for asn (owner use only).
+func (s *Store) Cert(asn int) (*Cert, bool) {
+	c, ok := s.certs[asn]
+	return c, ok
+}
+
+// PublishROA verifies a ROA and, if valid, adds it to the repository.
+// Invalid or forged ROAs are rejected with an error.
+func (s *Store) PublishROA(roa *ROA) error {
+	if err := VerifyROA(roa, s.CA); err != nil {
+		return fmt.Errorf("ROA rejected: %w", err)
+	}
+	// Replace an existing ROA for the same ASN+Prefix.
+	for i, r := range s.roas {
+		if r.ASN == roa.ASN && r.Prefix == roa.Prefix {
+			s.roas[i] = roa
+			return nil
+		}
+	}
+	s.roas = append(s.roas, roa)
+	return nil
+}
+
+// ROAs returns all published ROAs, sorted by ASN then prefix.
+func (s *Store) ROAs() []*ROA {
+	out := make([]*ROA, len(s.roas))
+	copy(out, s.roas)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ASN != out[j].ASN {
+			return out[i].ASN < out[j].ASN
+		}
+		return out[i].Prefix < out[j].Prefix
+	})
+	return out
+}
