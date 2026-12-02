@@ -1,0 +1,77 @@
+/*
+ * pki/validate.go
+ * Route Origin Validation (ROV), following RFC 6811 semantics.
+ *
+ * For a BGP UPDATE claiming (prefix, originAS):
+ *
+ *   Valid    — at least one ROA covers the prefix and authorises originAS
+ *   Invalid  — at least one ROA covers the prefix, but NONE authorises
+ *              originAS (wrong ASN, or announced length exceeds maxLength)
+ *   NotFound — no ROA covers the prefix at all (neutral — accept)
+ *
+ * A route is "covered" when a ROA's prefix equals or contains the
+ * announced prefix (longest-match style containment, RFC 6811 §2).
+ */
+package pki
+
+import (
+	"fmt"
+	"net/netip"
+)
+
+// parsePrefix parses a CIDR string into a netip.Prefix.
+func parsePrefix(p string) (netip.Prefix, error) {
+	return netip.ParsePrefix(p)
+}
+
+// covers reports whether roaPfx contains (or equals) annPfx.
+func covers(roaPfx, annPfx netip.Prefix) bool {
+	return roaPfx.Contains(annPfx.Masked().Addr())
+}
+
+// RouteOriginValidation returns the ROV verdict for a claimed
+// (originAS, prefix) pair against every ROA in the store.
+func (s *Store) RouteOriginValidation(originAS int, prefix string) ValidationResult {
+	ann, err := parsePrefix(prefix)
+	if err != nil {
+		return NotFound // unparsable prefix: no ROA can cover it
+	}
+
+	covered := false
+	for _, roa := range s.roas {
+		roaPfx, err := parsePrefix(roa.Prefix)
+		if err != nil {
+			continue
+		}
+		if !covers(roaPfx, ann) {
+			continue
+		}
+		// Announced prefix must not exceed the ROA's authorised maxLength.
+		if ann.Bits() > roaPfx.Bits() && ann.Bits() > roa.MaxLen {
+			covered = true // covered but length-unauthorised
+			continue
+		}
+		covered = true
+		if roa.ASN == originAS {
+			return Valid // one authorising ROA is enough
+		}
+	}
+
+	if covered {
+		return Invalid
+	}
+	return NotFound
+}
+
+// Explain returns a human-readable explanation of the verdict —
+// used by the simulator's event log.
+func (s *Store) Explain(originAS int, prefix string) string {
+	switch s.RouteOriginValidation(originAS, prefix) {
+	case Valid:
+		return fmt.Sprintf("ROA VALID: AS%d authorised to originate %s", originAS, prefix)
+	case Invalid:
+		return fmt.Sprintf("ROA INVALID: no ROA authorises AS%d to originate %s", originAS, prefix)
+	default:
+		return fmt.Sprintf("ROA NOT FOUND: %s has no covering ROA", prefix)
+	}
+}
