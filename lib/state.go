@@ -5,8 +5,12 @@
  */
 package lib
 
+import "bgpsim/pki"
+
 var (
-	Network  []AutonomousSystem // live set of Autonomous Systems
-	EventLog []LogEntry         // chronological simulation event log
-	Tick     int                // monotonically-increasing simulation clock
+	Network    []AutonomousSystem // live set of Autonomous Systems
+	EventLog   []LogEntry         // chronological simulation event log
+	Tick       int                // monotonically-increasing simulation clock
+	RPKI       *pki.Store         // global RPKI trust store (CA + ROAs)
+	ROVEnabled bool               // master switch for Route Origin Validation
 )
