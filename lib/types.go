@@ -51,7 +51,7 @@ type AutonomousSystem struct {
 	Name     string   // human-readable label e.g. "AS1-TierOne-ISP"
 	RID      string   // BGP Router-ID (dotted-IPv4 format)
 	Prefixes []string // IP prefixes legitimately owned by this AS
-	Peers    []Peer   // all configured BGP peering sessions
+	Peers    map[int]*Peer   // all configured BGP peering sessions
 	Routes   []Route  // BGP Routing Information Base (RIB)
 	Alive    bool     // false = offline / blackholed
 	Desc     string   // short human-readable description

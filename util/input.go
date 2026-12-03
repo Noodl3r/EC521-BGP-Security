@@ -172,32 +172,30 @@ func StateColor(s lib.BGPState) string {
 // FindAS returns the slice index of the live (Alive=true) AS with the given
 // ASN.  Returns -1 if the AS does not exist or is currently offline.
 func FindAS(asn int) int {
-	for i := range lib.Network {
-		if lib.Network[i].ASN == asn && lib.Network[i].Alive {
-			return i
+	if _, ok := lib.Network[asn]; ok {
+		if lib.Network[asn].Alive {
+			return asn
 		}
 	}
 	return -1
 }
 
-// FindPeer returns the index of the peer slot in Network[ai] that represents
+// FindPeer returns the index of the peer slot in Network[sourceASN] that represents
 // a session to peerASN.  Returns -1 if the peer is not configured.
-func FindPeer(ai, peerASN int) int {
-	for p := range lib.Network[ai].Peers {
-		if lib.Network[ai].Peers[p].ASN == peerASN {
-			return p
-		}
+func FindPeer(sourceASN int, peerASN int) int {
+	if _, ok := lib.Network[sourceASN].Peers[peerASN]; ok {
+		return peerASN
 	}
 	return -1
 }
 
 // FindRoute returns the index of the first valid route matching prefix pfx in
 // Network[ai].Routes.  Returns -1 if no valid route is found.
-func FindRoute(ai int, pfx string) int {
-	for r := range lib.Network[ai].Routes {
-		if lib.Network[ai].Routes[r].Prefix == pfx &&
-			lib.Network[ai].Routes[r].Valid {
-			return r
+func FindRoute(asn int, searchPrefix string) int {
+	for routeIndex := range lib.Network[asn].Routes {
+		if lib.Network[asn].Routes[routeIndex].Prefix == searchPrefix &&
+			lib.Network[asn].Routes[routeIndex].Valid {
+			return routeIndex
 		}
 	}
 	return -1
@@ -216,23 +214,36 @@ func InPath(path []int, asn int) bool {
 
 // ── Network Builder ───────────────────────────────────────────────────────────
 
-// AddPeer appends a new IDLE peer entry to the AS at index ai.
-func AddPeer(ai, peerASN int, ebgp bool) {
-	lib.Network[ai].Peers = append(lib.Network[ai].Peers, lib.Peer{
+// AddPeer appends a new IDLE peer entry to the AS with asn sourceASN.
+func AddPeer(sourceASN int, peerASN int, ebgp bool) {
+	lib.Network[sourceASN].Peers[peerASN] = &lib.Peer{
 		ASN: peerASN, State: lib.Idle, EBGP: ebgp,
-	})
+	}
+}
+
+// AddAutonomousSystem creates a new autonomous system and adds it to lib.Network.
+// Additionally, adds local routes for all prefixes.
+func AddAutonomousSystem(asn int, name string, description string, rid string, prefixes []string){
+	lib.Network[asn] = &lib.AutonomousSystem{
+		ASN: asn, Name: name, Desc: description, RID: rid,
+		Alive: true, Prefixes: prefixes, Peers: make(map[int]*lib.Peer),
+	}
+	for prefixIndex := range prefixes {
+		AddLocalRoute(asn,prefixes[prefixIndex])
+	}
+	lib.SystemDisplayOrder = append(lib.SystemDisplayOrder,asn)
 }
 
 // AddLocalRoute installs a LOCAL-origin route into Network[ai]'s RIB.
 // A LOCAL route has an empty AS_PATH; the AS itself is the origin.
-func AddLocalRoute(ai int, pfx string) {
-	lib.Network[ai].Routes = append(lib.Network[ai].Routes, lib.Route{
-		Prefix:    pfx,
+func AddLocalRoute(asn int, prefix string) {
+	lib.Network[asn].Routes = append(lib.Network[asn].Routes, lib.Route{
+		Prefix:    prefix,
 		Path:      []int{},
-		NextHop:   lib.Network[ai].ASN,
+		NextHop:   asn,
 		LocalPref: 100,
 		Valid:     true,
-		OriginAS:  lib.Network[ai].ASN,
+		OriginAS:  asn,
 		Src:       "LOCAL",
 	})
 }
@@ -258,62 +269,42 @@ func AddLocalRoute(ai int, pfx string) {
 //
 // [AS5 DataCenter/CDN] <──eBGP──/
 func InitSim() {
-	lib.Network = nil
+	lib.Network = make(map[int]*lib.AutonomousSystem)
+	lib.SystemDisplayOrder = nil
 	lib.EventLog = nil
 	lib.Tick = 0
 
 	// ── AS1: Tier-1 ISP ─────────────────────────────────────────────────
-	lib.Network = append(lib.Network, lib.AutonomousSystem{
-		ASN: 1, Name: "AS1-TierOne-ISP", RID: "1.1.1.1",
-		Desc: "Tier-1 Internet Service Provider", Alive: true,
-		Prefixes: []string{"10.0.0.0/8"},
-	})
-	AddLocalRoute(0, "10.0.0.0/8")
+	AddAutonomousSystem(1,"AS1-TierOne-ISP","Tier-1 Internet Service Provider",
+	"1.1.1.1",[]string{"10.0.0.0/8"})
 
 	// ── AS2: Regional ISP ────────────────────────────────────────────────
-	lib.Network = append(lib.Network, lib.AutonomousSystem{
-		ASN: 2, Name: "AS2-Regional-ISP", RID: "2.2.2.2",
-		Desc: "Regional Internet Service Provider", Alive: true,
-		Prefixes: []string{"172.16.0.0/16"},
-	})
-	AddLocalRoute(1, "172.16.0.0/16")
+	AddAutonomousSystem(2,"AS2-Regional-ISP","Regional Internet Service Provider",
+	"2.2.2.2",[]string{"172.16.0.0/16"})
 
 	// ── AS3: Enterprise A ────────────────────────────────────────────────
-	lib.Network = append(lib.Network, lib.AutonomousSystem{
-		ASN: 3, Name: "AS3-Enterprise-A", RID: "3.3.3.3",
-		Desc: "Enterprise network, customer of AS1", Alive: true,
-		Prefixes: []string{"192.168.1.0/24"},
-	})
-	AddLocalRoute(2, "192.168.1.0/24")
+	AddAutonomousSystem(3,"AS3-Enterprise-A","Enterprise network, customer of AS1",
+	"3.3.3.3",[]string{"192.168.1.0/24"})
 
 	// ── AS4: Enterprise B ────────────────────────────────────────────────
-	lib.Network = append(lib.Network, lib.AutonomousSystem{
-		ASN: 4, Name: "AS4-Enterprise-B", RID: "4.4.4.4",
-		Desc: "Enterprise network, customer of AS2", Alive: true,
-		Prefixes: []string{"192.168.2.0/24"},
-	})
-	AddLocalRoute(3, "192.168.2.0/24")
+	AddAutonomousSystem(4,"AS4-Enterprise-B","Enterprise network, customer of AS2",
+	"4.4.4.4",[]string{"192.168.2.0/24"})
 
 	// ── AS5: Data Centre / CDN ───────────────────────────────────────────
-	lib.Network = append(lib.Network, lib.AutonomousSystem{
-		ASN: 5, Name: "AS5-DataCenter-CDN", RID: "5.5.5.5",
-		Desc: "Content Delivery Network / Data Centre", Alive: true,
-		Prefixes: []string{"203.0.113.0/24", "198.51.100.0/24"},
-	})
-	AddLocalRoute(4, "203.0.113.0/24")
-	AddLocalRoute(4, "198.51.100.0/24")
+	AddAutonomousSystem(5,"AS5-Datacenter-CDN","Content Delivery Network / Data Centre",
+	"5.5.5.5",[]string{"203.0.113.0/24", "198.51.100.0/24"})
 
 	// ── eBGP peering pairs (both directions must be registered) ──────────
-	AddPeer(0, 2, true)
-	AddPeer(1, 1, true) // AS1 <-> AS2
-	AddPeer(0, 3, true)
-	AddPeer(2, 1, true) // AS1 <-> AS3
-	AddPeer(0, 5, true)
-	AddPeer(4, 1, true) // AS1 <-> AS5
-	AddPeer(1, 4, true)
-	AddPeer(3, 2, true) // AS2 <-> AS4
+	AddPeer(1, 2, true)
+	AddPeer(2, 1, true) // AS1 <-> AS2
+	AddPeer(1, 3, true)
+	AddPeer(3, 1, true) // AS1 <-> AS3
 	AddPeer(1, 5, true)
-	AddPeer(4, 2, true) // AS2 <-> AS5
+	AddPeer(5, 1, true) // AS1 <-> AS5
+	AddPeer(2, 4, true)
+	AddPeer(4, 2, true) // AS2 <-> AS4
+	AddPeer(2, 5, true)
+	AddPeer(5, 2, true) // AS2 <-> AS5
 
 	InitializePKI()
 }
@@ -336,13 +327,12 @@ func InitializePKI() {
 	lib.ROVEnabled = true
 	LogAdd("[PKI] RPKI trust anchor (CA) initialised", 0)
 
-	for i := range lib.Network {
-		a := &lib.Network[i]
-		a.ROACache = make(map[string]bool)
-		switch a.ASN {
+	for asn,system := range lib.Network {
+		system.ROACache = make(map[string]bool)
+		switch asn {
 		case 3, 4, 5: // stub ASes enroll; transit ASes stay legacy
-			if err := enrollAS(store, a); err != nil {
-				LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", a.ASN, err), 2)
+			if err := enrollAS(store, system); err != nil {
+				LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
 			}
 		}
 	}
@@ -389,11 +379,10 @@ func EnablePKI(asn int) bool {
 	if lib.RPKI == nil {
 		return false
 	}
-	ai := FindAS(asn)
-	if ai < 0 || lib.Network[ai].PKIEnabled {
+	if FindAS(asn) < 0 || lib.Network[asn].PKIEnabled {
 		return false
 	}
-	if err := enrollAS(lib.RPKI, &lib.Network[ai]); err != nil {
+	if err := enrollAS(lib.RPKI, lib.Network[asn]); err != nil {
 		LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
 		return false
 	}
@@ -410,7 +399,7 @@ func EnablePKI(asn int) bool {
 //	            otherwise accept but flag the route as ROA-invalid, so the
 //	            operator UI can show the attack the RPKI would have caught
 //	            had the origin been enrolled.
-func ROAValidate(fi, ti int, rt *lib.Route) bool {
+func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 	if lib.RPKI == nil || !lib.ROVEnabled {
 		return true
 	}
@@ -418,22 +407,22 @@ func ROAValidate(fi, ti int, rt *lib.Route) bool {
 	switch v {
 	case pki.Valid:
 		LogAdd(fmt.Sprintf("[ROA] VALID   AS%d -> AS%d  %s (origin AS%d)",
-			lib.Network[fi].ASN, lib.Network[ti].ASN, rt.Prefix, rt.OriginAS), 3)
+			sourceASN, targetASN, rt.Prefix, rt.OriginAS), 3)
 		return true
 	case pki.Invalid:
-		if oi := FindAS(rt.OriginAS); oi >= 0 && lib.Network[oi].PKIEnabled {
+		if FindAS(rt.OriginAS) >= 0 && lib.Network[rt.OriginAS].PKIEnabled {
 			LogAdd(fmt.Sprintf(
 				"[ROA] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (origin AS%d not authorised)",
-				lib.Network[fi].ASN, lib.Network[ti].ASN, rt.Prefix, rt.OriginAS), 2)
+				sourceASN, targetASN, rt.Prefix, rt.OriginAS), 2)
 			return false
 		}
 		LogAdd(fmt.Sprintf(
 			"[ROA] INVALID (origin AS%d legacy) — accepting %s but flagging ROA-invalid",
 			rt.OriginAS, rt.Prefix), 1)
-		if lib.Network[ti].ROACache == nil {
-			lib.Network[ti].ROACache = make(map[string]bool)
+		if lib.Network[targetASN].ROACache == nil {
+			lib.Network[targetASN].ROACache = make(map[string]bool)
 		}
-		lib.Network[ti].ROACache[rt.Prefix] = true
+		lib.Network[targetASN].ROACache[rt.Prefix] = true
 		return true
 	default:
 		LogAdd(fmt.Sprintf("[ROA] NOTFOUND  %s (origin AS%d) — no covering ROA, accepting",
@@ -454,51 +443,50 @@ func ROAValidate(fi, ti int, rt *lib.Route) bool {
 func BGPEstablish() {
 	LogAdd("=== BGP Session Establishment Phase ===", 0)
 
-	for i := range lib.Network {
-		if !lib.Network[i].Alive {
+	for sourceASN, system := range lib.Network {
+		if !system.Alive {
 			continue
 		}
-		for p := range lib.Network[i].Peers {
-			pe := &lib.Network[i].Peers[p]
-			if pe.State != lib.Idle {
+		for peerASN, peer := range system.Peers {
+			if peer.State != lib.Idle {
 				continue
 			}
-			j := FindAS(pe.ASN)
+			j := FindAS(peerASN)
 			if j < 0 {
 				continue
 			}
-			q := FindPeer(j, lib.Network[i].ASN)
+			q := FindPeer(peerASN, sourceASN)
 			if q < 0 {
 				continue
 			}
 
 			// ── IDLE → CONNECT ────────────────────────────────────────────
-			pe.State = lib.Connect
-			lib.Network[j].Peers[q].State = lib.Connect
+			peer.State = lib.Connect
+			lib.Network[peerASN].Peers[sourceASN].State = lib.Connect
 			LogAdd(fmt.Sprintf("[TCP] AS%d initiated TCP connection to AS%d",
-				lib.Network[i].ASN, pe.ASN), 0)
+				sourceASN, peerASN), 0)
 
 			// ── CONNECT → OPENSENT ────────────────────────────────────────
-			pe.State = lib.OpenSent
+			peer.State = lib.OpenSent
 			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				lib.Network[i].ASN, pe.ASN, lib.Network[i].RID), 4)
-			pe.Sent++
+				sourceASN, peerASN, system.RID), 4)
+			peer.Sent++
 
-			lib.Network[j].Peers[q].State = lib.OpenSent
+			lib.Network[peerASN].Peers[sourceASN].State = lib.OpenSent
 			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				pe.ASN, lib.Network[i].ASN, lib.Network[j].RID), 4)
-			lib.Network[j].Peers[q].Sent++
-			pe.Recv++
+				peerASN, sourceASN, system.RID), 4)
+			lib.Network[peerASN].Peers[sourceASN].Sent++
+			peer.Recv++
 
 			// ── OPENSENT → ESTABLISHED ────────────────────────────────────
-			pe.State = lib.Established
-			lib.Network[j].Peers[q].State = lib.Established
-			pe.Sent++
-			pe.Recv++
-			lib.Network[j].Peers[q].Sent++
-			lib.Network[j].Peers[q].Recv++
+			peer.State = lib.Established
+			lib.Network[peerASN].Peers[sourceASN].State = lib.Established
+			peer.Sent++
+			peer.Recv++
+			lib.Network[peerASN].Peers[sourceASN].Sent++
+			lib.Network[peerASN].Peers[sourceASN].Recv++
 			LogAdd(fmt.Sprintf("[KEEPALIVE] AS%d <--> AS%d  ==> ESTABLISHED",
-				lib.Network[i].ASN, pe.ASN), 3)
+				sourceASN, peerASN), 3)
 		}
 	}
 	LogAdd("=== All BGP sessions are now ESTABLISHED ===", 3)
@@ -506,7 +494,7 @@ func BGPEstablish() {
 
 // ── BGP Route Advertisement ───────────────────────────────────────────────────
 
-// BGPSend attempts to propagate a BGP UPDATE for src from AS[fi] to AS[ti].
+// BGPSend attempts to propagate a BGP UPDATE for src from AS[sourceASN] to AS[targetASN].
 //
 // Five rules are enforced:
 //  1. AS_PATH loop prevention — drop if ti's ASN is already in the path
@@ -516,51 +504,57 @@ func BGPEstablish() {
 //  5. Route Origin Validation — reject UPDATEs failing RPKI ROA checks
 //
 // Returns true when the UPDATE was accepted (installed in ti's RIB).
-func BGPSend(fi, ti int, src lib.Route) bool {
+func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
 	// Rule 1: loop prevention
-	if InPath(src.Path, lib.Network[ti].ASN) {
+	if InPath(src.Path, targetASN) {
 		return false
 	}
 	// Rule 2: session guard
-	fp := FindPeer(fi, lib.Network[ti].ASN)
-	if fp < 0 || lib.Network[fi].Peers[fp].State != lib.Established {
+	fp := FindPeer(sourceASN, targetASN)
+	if fp < 0 || lib.Network[sourceASN].Peers[fp].State != lib.Established {
 		return false
 	}
 	newPathLen := len(src.Path) + 1
 	// Rule 3: best-path check
-	ri := FindRoute(ti, src.Prefix)
-	if ri >= 0 && len(lib.Network[ti].Routes[ri].Path) < newPathLen {
+	routeIndex := FindRoute(targetASN, src.Prefix)
+	if routeIndex >= 0 && len(lib.Network[targetASN].Routes[routeIndex].Path) < newPathLen {
 		return false
 	}
 	// Rule 4: build updated route with sender's ASN prepended
 	newPath := make([]int, newPathLen)
-	newPath[0] = lib.Network[fi].ASN
+	newPath[0] = sourceASN
 	copy(newPath[1:], src.Path)
 
 	srcLabel := "eBGP"
-	if !lib.Network[fi].Peers[fp].EBGP {
+	if !lib.Network[sourceASN].Peers[fp].EBGP {
 		srcLabel = "iBGP"
 	}
 	updated := lib.Route{
 		Prefix: src.Prefix, Path: newPath,
-		NextHop: lib.Network[fi].ASN, LocalPref: 100,
+		NextHop: sourceASN, LocalPref: 100,
 		Valid: true, OriginAS: src.OriginAS, Src: srcLabel,
 	}
+	if routeIndex < 0 {
+		lib.Network[targetASN].Routes = append(lib.Network[targetASN].Routes, updated)
+	}
+
 	// Rule 5 (PKI): Route Origin Validation before RIB installation.
-	if !ROAValidate(fi, ti, &updated) {
+	if !ROAValidate(sourceASN, targetASN, &updated) {
 		return false
 	}
-	if ri < 0 {
-		lib.Network[ti].Routes = append(lib.Network[ti].Routes, updated)
+
+	if routeIndex < 0 {
+		lib.Network[targetASN].Routes = append(lib.Network[targetASN].Routes, updated)
 	} else {
-		lib.Network[ti].Routes[ri] = updated
+		lib.Network[targetASN].Routes[routeIndex] = updated
 	}
-	lib.Network[fi].Peers[fp].Sent++
-	if rp := FindPeer(ti, lib.Network[fi].ASN); rp >= 0 {
-		lib.Network[ti].Peers[rp].Recv++
+
+	lib.Network[sourceASN].Peers[fp].Sent++
+	if rp := FindPeer(targetASN, sourceASN); rp >= 0 {
+		lib.Network[targetASN].Peers[rp].Recv++
 	}
 	LogAdd(fmt.Sprintf("[UPDATE] AS%d --> AS%d  prefix:%-22s  path:[%s]",
-		lib.Network[fi].ASN, lib.Network[ti].ASN,
+		sourceASN, targetASN,
 		src.Prefix, PathToStr(newPath)), 4)
 	return true
 }
@@ -572,44 +566,44 @@ func BGPSend(fi, ti int, src lib.Route) bool {
 func BGPAdvertise() {
 	LogAdd("=== BGP Route Advertisement ===", 0)
 
-	for i := range lib.Network {
-		if !lib.Network[i].Alive {
+	for asn,system := range lib.Network {
+		if !system.Alive {
 			continue
 		}
-		snapshot := make([]lib.Route, len(lib.Network[i].Routes))
-		copy(snapshot, lib.Network[i].Routes)
+		snapshot := make([]lib.Route, len(system.Routes))
+		copy(snapshot, system.Routes)
 		for _, r := range snapshot {
 			if !r.Valid || r.Src != "LOCAL" {
 				continue
 			}
-			for p := range lib.Network[i].Peers {
-				if lib.Network[i].Peers[p].State != lib.Established {
+			for peerASN,peer := range system.Peers {
+				if peer.State != lib.Established {
 					continue
 				}
-				if j := FindAS(lib.Network[i].Peers[p].ASN); j >= 0 {
-					BGPSend(i, j, r)
+				if j := FindAS(peerASN); j >= 0 {
+					BGPSend(asn, j, r)
 				}
 			}
 		}
 	}
 
 	for pass := 0; pass < 5; pass++ {
-		for i := range lib.Network {
-			if !lib.Network[i].Alive {
+		for asn,system := range lib.Network {
+			if !system.Alive {
 				continue
 			}
-			snapshot := make([]lib.Route, len(lib.Network[i].Routes))
-			copy(snapshot, lib.Network[i].Routes)
+			snapshot := make([]lib.Route, len(system.Routes))
+			copy(snapshot, system.Routes)
 			for _, r := range snapshot {
 				if !r.Valid {
 					continue
 				}
-				for p := range lib.Network[i].Peers {
-					if lib.Network[i].Peers[p].State != lib.Established {
+				for peerASN,peer := range system.Peers {
+					if peer.State != lib.Established {
 						continue
 					}
-					if j := FindAS(lib.Network[i].Peers[p].ASN); j >= 0 {
-						BGPSend(i, j, r)
+					if j := FindAS(peerASN); j >= 0 {
+						BGPSend(asn, j, r)
 					}
 				}
 			}
@@ -623,10 +617,10 @@ func BGPAdvertise() {
 // bestRoute returns the index of the best valid route for dst in Network[ai].
 // Selection criteria: highest LOCAL_PREF first, then shortest AS_PATH.
 // Returns -1 if no valid route exists.
-func bestRoute(ai int, dst string) int {
+func bestRoute(asn int, dst string) int {
 	best, bestLen, bestLP := -1, 9999, -1
-	for r := range lib.Network[ai].Routes {
-		rt := &lib.Network[ai].Routes[r]
+	for r := range lib.Network[asn].Routes {
+		rt := &lib.Network[asn].Routes[r]
 		if !rt.Valid || rt.Prefix != dst {
 			continue
 		}
@@ -639,21 +633,21 @@ func bestRoute(ai int, dst string) int {
 	return best
 }
 
-// SendPacket simulates forwarding a packet from srcASN toward dst.
+// SendPacket simulates forwarding a packet from sourceASN toward dst.
 // Returns a Packet recording the full path taken and the final outcome.
-func SendPacket(srcASN int, dst string) lib.Packet {
-	pkt := lib.Packet{SrcASN: srcASN, Dst: dst}
+func SendPacket(sourceASN int, dst string) lib.Packet {
+	pkt := lib.Packet{SrcASN: sourceASN, Dst: dst}
 
-	ci := FindAS(srcASN)
+	ci := FindAS(sourceASN)
 	if ci < 0 {
 		pkt.Dropped = true
 		pkt.Reason = "Source AS not found or offline"
 		return pkt
 	}
 	pkt.Src = lib.Network[ci].RID
-	pkt.Hops = append(pkt.Hops, srcASN)
+	pkt.Hops = append(pkt.Hops, sourceASN)
 	LogAdd(fmt.Sprintf("[PKT] New packet  src:AS%d(%s)  dst:%s",
-		srcASN, lib.Network[ci].Name, dst), 0)
+		sourceASN, lib.Network[ci].Name, dst), 0)
 
 	for hop := 0; hop < lib.MaxPath; hop++ {
 		// ── Delivery: current AS owns this prefix ─────────────────────────
@@ -739,20 +733,21 @@ func SimHijack(atkASN int, victimPfx string) {
 		lib.Network[ai].Routes[ri] = fake
 	}
 
-	for p := range lib.Network[ai].Peers {
-		if lib.Network[ai].Peers[p].State != lib.Established {
+	for peerASN,peer := range lib.Network[ai].Peers {
+		if peer.State != lib.Established {
 			continue
 		}
-		j := FindAS(lib.Network[ai].Peers[p].ASN)
+		j := FindAS(peerASN)
 		if j < 0 {
 			continue
 		}
+
 		if BGPSend(ai, j, fake) {
 			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s ACCEPTED by AS%d — no ROA enforcement",
-				victimPfx, lib.Network[ai].Peers[p].ASN), 2)
+				victimPfx, peerASN), 2)
 		} else {
 			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s REJECTED by AS%d — ROA INVALID",
-				victimPfx, lib.Network[ai].Peers[p].ASN), 3)
+				victimPfx, peerASN), 3)
 		}
 	}
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
@@ -767,19 +762,18 @@ func SimBlackhole(tgtASN int) {
 		return
 	}
 
-	for p := range lib.Network[ti].Peers {
-		pe := &lib.Network[ti].Peers[p]
-		if pe.State != lib.Established {
+	for peerASN,peer := range lib.Network[ti].Peers {
+		if peer.State != lib.Established {
 			continue
 		}
-		j := FindAS(pe.ASN)
+		j := FindAS(peerASN)
 		if j < 0 {
 			continue
 		}
 		q := FindPeer(j, tgtASN)
 		LogAdd(fmt.Sprintf("[NOTIFICATION] AS%d --> AS%d  CEASE (session terminated)",
-			tgtASN, pe.ASN), 2)
-		pe.State = lib.Idle
+			tgtASN, peerASN), 2)
+		peer.State = lib.Idle
 		if q >= 0 {
 			lib.Network[j].Peers[q].State = lib.Idle
 		}

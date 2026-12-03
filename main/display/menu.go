@@ -36,41 +36,43 @@ func ShowTopology() {
 
 	fmt.Printf(lib.BOLD + "  AS Summary Table:\n\n" + lib.RST)
 	fmt.Printf(lib.CYN +
-		"  +--------+--------------------+------------+--------------------------+------+\n" +
-		"  |  ASN   | Name               | Router-ID  | Owned Prefixes           | PKI  |\n" +
-		"  +--------+--------------------+------------+--------------------------+------+\n" + lib.RST)
+		"  +--------+--------------------+------------+----------------------------+------+\n" +
+		"  |  ASN   | Name               | Router-ID  | Owned Prefixes             | PKI  |\n" +
+		"  +--------+--------------------+------------+----------------------------+------+\n" + lib.RST)
 
-	for i := range lib.Network {
+	for _,asn := range lib.SystemDisplayOrder {
 		statusColor := lib.GRN
-		if !lib.Network[i].Alive {
+		if !lib.Network[asn].Alive {
 			statusColor = lib.RED
 		}
+
 		firstPfx := ""
-		if len(lib.Network[i].Prefixes) > 0 {
-			firstPfx = lib.Network[i].Prefixes[0]
+		if len(lib.Network[asn].Prefixes) > 0 {
+			firstPfx = lib.Network[asn].Prefixes[0]
 		}
+
 		pkiCell := lib.DIM + "  --" + lib.RST
-		if lib.Network[i].PKIEnabled {
+		if lib.Network[asn].PKIEnabled {
 			pkiCell = lib.GRN + "RPKI" + lib.RST
 		}
-		fmt.Printf(lib.CYN+"  | "+lib.RST+"%sAS%-5d%s"+lib.CYN+" | "+lib.RST+
+		fmt.Printf(lib.CYN+"  | "+lib.RST+"%sAS%-4d%s"+lib.CYN+" | "+lib.RST+
 			"%-18s"+lib.CYN+" | "+lib.RST+"%-10s"+lib.CYN+" | "+lib.RST+
-			"%-24s"+lib.CYN+" | "+lib.RST+"%s"+lib.CYN+" |\n"+lib.RST,
-			statusColor, lib.Network[i].ASN, lib.RST,
-			lib.Network[i].Name, lib.Network[i].RID, firstPfx, pkiCell)
-		for p := 1; p < len(lib.Network[i].Prefixes); p++ {
+			"%-26s"+lib.CYN+" | "+lib.RST+"%s"+lib.CYN+" |\n"+lib.RST,
+			statusColor, asn, lib.RST,
+			lib.Network[asn].Name, lib.Network[asn].RID, firstPfx, pkiCell)
+		for p := 1; p < len(lib.Network[asn].Prefixes); p++ {
 			fmt.Printf(lib.CYN+
 				"  |        |                    |            | "+lib.RST+
-				"%-24s"+lib.CYN+" |      |\n"+lib.RST, lib.Network[i].Prefixes[p])
+				"%-26s"+lib.CYN+" |      |\n"+lib.RST, lib.Network[asn].Prefixes[p])
 		}
-		if !lib.Network[i].Alive {
+		if !lib.Network[asn].Alive {
 			fmt.Printf(lib.CYN +
 				"  |        |                    |            | " + lib.RED +
-				"** OFFLINE / BLACKHOLED **  " + lib.RST + lib.CYN + "|      |\n" + lib.RST)
+				"** OFFLINE / BLACKHOLED ** " + lib.RST + lib.CYN + "|      |\n" + lib.RST)
 		}
 	}
 	fmt.Printf(lib.CYN +
-		"  +--------+--------------------+------------+--------------------------+------+\n" + lib.RST)
+		"  +--------+--------------------+------------+----------------------------+------+\n" + lib.RST)
 }
 
 // ── ShowSessions ──────────────────────────────────────────────────────────────
@@ -85,25 +87,27 @@ func ShowSessions() {
 		" State         | Sent | Recv |\n" +
 		"  +--------------------+--------------------+---------+" +
 		"---------------+------+------+\n" + lib.RST)
-
-	for i := range lib.Network {
-		for p := range lib.Network[i].Peers {
-			pe := &lib.Network[i].Peers[p]
+	for _,asn := range lib.SystemDisplayOrder {
+		for _,peerASN := range lib.SystemDisplayOrder {
+			peer,ok := lib.Network[asn].Peers[peerASN]
+			if !ok {
+				continue
+			}
 			peerName := "Unknown"
-			if j := util.FindAS(pe.ASN); j >= 0 {
+			if j := util.FindAS(peerASN); j >= 0 {
 				peerName = lib.Network[j].Name
 			}
 			typeStr := "iBGP"
-			if pe.EBGP {
+			if peer.EBGP {
 				typeStr = "eBGP"
 			}
 			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-18s"+lib.CYN+" | "+lib.RST+
 				"%-18s"+lib.CYN+" | "+lib.RST+"%-7s"+lib.CYN+" | "+lib.RST,
-				lib.Network[i].Name, peerName, typeStr)
+				lib.Network[asn].Name, peerName, typeStr)
 			fmt.Printf("%s%-13s%s"+lib.CYN+" | "+lib.RST+"%-4d"+lib.CYN+
 				" | "+lib.RST+"%-4d"+lib.CYN+" |\n"+lib.RST,
-				util.StateColor(pe.State), util.StateStr(pe.State), lib.RST,
-				pe.Sent, pe.Recv)
+				util.StateColor(peer.State), util.StateStr(peer.State), lib.RST,
+				peer.Sent, peer.Recv)
 		}
 	}
 	fmt.Printf(lib.CYN +
@@ -121,14 +125,14 @@ func ShowSessions() {
 func ShowRoutes() {
 	util.Hdr("BGP ROUTING TABLES")
 
-	for i := range lib.Network {
+	for _,asn := range lib.SystemDisplayOrder {
 		aliveColor := lib.GRN
-		if !lib.Network[i].Alive {
+		if !lib.Network[asn].Alive {
 			aliveColor = lib.RED
 		}
 		fmt.Printf("\n  "+lib.BOLD+"%s[AS%d] %s%s\n"+lib.RST,
-			aliveColor, lib.Network[i].ASN, lib.Network[i].Name, lib.RST)
-		if !lib.Network[i].Alive {
+			aliveColor, asn, lib.Network[asn].Name, lib.RST)
+		if !lib.Network[asn].Alive {
 			fmt.Printf(lib.RED +
 				"    ** OFFLINE: blackholed / unreachable **\n" + lib.RST)
 			continue
@@ -142,8 +146,8 @@ func ShowRoutes() {
 			"--------+-------+\n" + lib.RST)
 
 		shown := 0
-		for r := range lib.Network[i].Routes {
-			rt := &lib.Network[i].Routes[r]
+		for r := range lib.Network[asn].Routes {
+			rt := &lib.Network[asn].Routes[r]
 			if !rt.Valid {
 				continue
 			}
@@ -156,7 +160,7 @@ func ShowRoutes() {
 				srcColor = lib.RED
 			}
 			mark := ""
-			if lib.Network[i].ROACache[rt.Prefix] {
+			if lib.Network[asn].ROACache[rt.Prefix] {
 				mark = lib.MAG + " ROA-INVALID" + lib.RST
 			}
 			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
@@ -189,8 +193,8 @@ func ShowLogs() {
 	if len(lib.EventLog) > 40 {
 		start = len(lib.EventLog) - 40
 	}
-	for i := start; i < len(lib.EventLog); i++ {
-		e := &lib.EventLog[i]
+	for logIndex := start; logIndex < len(lib.EventLog); logIndex++ {
+		e := &lib.EventLog[logIndex]
 		fmt.Printf("  %s[T%03d][%s]%s %s\n",
 			util.LogColor(e.Level), e.T,
 			util.LogLabel(e.Level), lib.RST, e.Msg)
@@ -230,13 +234,12 @@ func ShowPKI() {
 		"  +--------+--------------------------------------+\n" +
 		"  |  ASN   | Certificate Fingerprint              |\n" +
 		"  +--------+--------------------------------------+\n" + lib.RST)
-	for i := range lib.Network {
-		a := &lib.Network[i]
-		if !a.PKIEnabled {
+	for asn, system := range lib.Network {
+		if !system.PKIEnabled {
 			continue
 		}
-		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-5d"+lib.CYN+" | "+lib.RST+
-			lib.GRN+"%-36s"+lib.RST+lib.CYN+" |\n"+lib.RST, a.ASN, a.KeyFP)
+		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
+			lib.GRN+"%-36s"+lib.RST+lib.CYN+" |\n"+lib.RST, asn, system.KeyFP)
 	}
 	fmt.Printf(lib.CYN +
 		"  +--------+--------------------------------------+\n" + lib.RST)
@@ -247,7 +250,7 @@ func ShowPKI() {
 		"  |  ASN   | Prefix              | MaxLen  | Expires           |\n" +
 		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
 	for _, r := range lib.RPKI.ROAs() {
-		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-5d"+lib.CYN+" | "+lib.RST+
+		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
 			"%-19s"+lib.CYN+" | "+lib.RST+"/%-6d"+lib.CYN+" | "+lib.RST+
 			"%-17s"+lib.CYN+" |\n"+lib.RST,
 			r.ASN, r.Prefix, r.MaxLen, r.Expires.Format("2006-01-02 15:04"))
@@ -357,10 +360,10 @@ func ShowMenu() {
 func DoSend() {
 	util.Hdr("SEND A PACKET")
 	fmt.Printf("  Active ASes (possible sources):\n")
-	for i := range lib.Network {
-		if lib.Network[i].Alive {
+	for _,asn := range lib.SystemDisplayOrder {
+		if lib.Network[asn].Alive {
 			fmt.Printf("    AS%d  %-22s  Router-ID: %s\n",
-				lib.Network[i].ASN, lib.Network[i].Name, lib.Network[i].RID)
+				asn, lib.Network[asn].Name, lib.Network[asn].RID)
 		}
 	}
 	fmt.Printf("\n  Enter source AS number: ")
@@ -370,10 +373,10 @@ func DoSend() {
 		return
 	}
 	fmt.Printf("\n  Available destination prefixes:\n")
-	for i := range lib.Network {
-		if lib.Network[i].Alive {
-			for _, pfx := range lib.Network[i].Prefixes {
-				fmt.Printf("    [AS%d]  %s\n", lib.Network[i].ASN, pfx)
+	for _,asn := range lib.SystemDisplayOrder {
+		if lib.Network[asn].Alive {
+			for _, pfx := range lib.Network[asn].Prefixes {
+				fmt.Printf("    [AS%d]  %s\n", asn, pfx)
 			}
 		}
 	}
@@ -388,9 +391,9 @@ func DoSend() {
 func DoHijack() {
 	util.Hdr("BGP ROUTE HIJACK")
 	fmt.Printf("  Active ASes:\n")
-	for i := range lib.Network {
-		if lib.Network[i].Alive {
-			fmt.Printf("    AS%d  %s\n", lib.Network[i].ASN, lib.Network[i].Name)
+	for _,asn := range lib.SystemDisplayOrder {
+		if lib.Network[asn].Alive {
+			fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
 		}
 	}
 	fmt.Printf("\n  Enter attacker AS number: ")
@@ -410,9 +413,9 @@ func DoHijack() {
 func DoBlackhole() {
 	util.Hdr("BGP BLACKHOLE")
 	fmt.Printf("  Active ASes:\n")
-	for i := range lib.Network {
-		if lib.Network[i].Alive {
-			fmt.Printf("    AS%d  %s\n", lib.Network[i].ASN, lib.Network[i].Name)
+	for _,asn := range lib.SystemDisplayOrder {
+		if lib.Network[asn].Alive {
+			fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
 		}
 	}
 	fmt.Printf("\n  Enter AS number to blackhole: ")
