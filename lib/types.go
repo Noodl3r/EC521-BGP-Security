@@ -55,6 +55,11 @@ type AutonomousSystem struct {
 	Routes   []Route  // BGP Routing Information Base (RIB)
 	Alive    bool     // false = offline / blackholed
 	Desc     string   // short human-readable description
+
+	// ── PKI / RPKI state ─────────────────────────────────────────────
+	PKIEnabled bool            // true = this AS holds a certificate and signs ROAs
+	ROACache   map[string]bool // prefix -> ROA verdict seen at install time
+	KeyFP      string          // short certificate fingerprint for display
 }
 
 // Packet models a data packet being traced hop-by-hop through the network.

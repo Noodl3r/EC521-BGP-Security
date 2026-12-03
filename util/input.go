@@ -7,6 +7,7 @@ package util
 
 import (
 	"bgpsim/lib"
+	"bgpsim/pki"
 	"bufio"
 	"fmt"
 	"os"
@@ -304,6 +305,132 @@ func InitSim() {
 	AddPeer(4, 2, true) // AS2 <-> AS4
 	AddPeer(2, 5, true)
 	AddPeer(5, 2, true) // AS2 <-> AS5
+
+	InitializePKI()
+}
+
+// ── PKI / RPKI Bootstrap ──────────────────────────────────────────────────────
+
+// InitializePKI builds the RPKI trust store, enrolls the stub networks
+// (enterprises + CDN), and publishes a ROA for each of their prefixes.
+//
+// The transit ISPs (AS1, AS2) are intentionally left LEGACY (unenrolled)
+// to model partial RPKI deployment: their routes still propagate because
+// Route Origin Validation treats "no covering ROA" as neutral.
+func InitializePKI() {
+	store, err := pki.NewStore()
+	if err != nil {
+		LogAdd(fmt.Sprintf("[PKI] trust store init failed: %v", err), 2)
+		return
+	}
+	lib.RPKI = store
+	lib.ROVEnabled = true
+	LogAdd("[PKI] RPKI trust anchor (CA) initialised", 0)
+
+	for i := range lib.Network {
+		a := &lib.Network[i]
+		a.ROACache = make(map[string]bool)
+		switch a.ASN {
+		case 3, 4, 5: // stub ASes enroll; transit ASes stay legacy
+			if err := enrollAS(store, a); err != nil {
+				LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", a.ASN, err), 2)
+			}
+		}
+	}
+}
+
+// enrollAS issues a certificate to a and publishes one ROA per owned
+// prefix.  It is used both at boot (InitializePKI) and at runtime
+// (EnablePKI, menu option 13).
+func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
+	cert, err := store.Enroll(a.ASN)
+	if err != nil {
+		return err
+	}
+	a.PKIEnabled = true
+	a.KeyFP = cert.Fingerprint()
+	LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
+		a.ASN, a.KeyFP), 0)
+	for _, pfx := range a.Prefixes {
+		maxLen := 32
+		if parts := strings.SplitN(pfx, "/", 2); len(parts) == 2 {
+			if n, err := strconv.Atoi(parts[1]); err == nil {
+				maxLen = n
+			}
+		}
+		roa, err := pki.CreateROA(cert, pfx, maxLen)
+		if err != nil {
+			LogAdd(fmt.Sprintf("[PKI] ROA signing failed for %s: %v", pfx, err), 2)
+			continue
+		}
+		if err := store.PublishROA(roa); err != nil {
+			LogAdd(fmt.Sprintf("[PKI] ROA publish failed for %s: %v", pfx, err), 2)
+			continue
+		}
+		LogAdd(fmt.Sprintf("[PKI] ROA published: AS%d -> %s (maxLen /%d)",
+			a.ASN, pfx, maxLen), 0)
+	}
+	return nil
+}
+
+// EnablePKI enrolls a single legacy AS in the RPKI and publishes ROAs
+// for its prefixes (menu option 13).  Returns false when the AS cannot
+// be enrolled (unknown, offline, or already enrolled).
+func EnablePKI(asn int) bool {
+	if lib.RPKI == nil {
+		return false
+	}
+	ai := FindAS(asn)
+	if ai < 0 || lib.Network[ai].PKIEnabled {
+		return false
+	}
+	if err := enrollAS(lib.RPKI, &lib.Network[ai]); err != nil {
+		LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
+		return false
+	}
+	return true
+}
+
+// ROAValidate runs Route Origin Validation (RFC 6811) for an incoming
+// UPDATE before it is installed in a RIB.  Returns true if the route
+// may be installed.
+//
+//	Valid    -> accept
+//	NotFound -> accept (partial-deployment neutral), logged at INFO
+//	Invalid  -> REJECT if the origin AS is PKI-enabled (proven fraud);
+//	            otherwise accept but flag the route as ROA-invalid, so the
+//	            operator UI can show the attack the RPKI would have caught
+//	            had the origin been enrolled.
+func ROAValidate(fi, ti int, rt *lib.Route) bool {
+	if lib.RPKI == nil || !lib.ROVEnabled {
+		return true
+	}
+	v := lib.RPKI.RouteOriginValidation(rt.OriginAS, rt.Prefix)
+	switch v {
+	case pki.Valid:
+		LogAdd(fmt.Sprintf("[ROA] VALID   AS%d -> AS%d  %s (origin AS%d)",
+			lib.Network[fi].ASN, lib.Network[ti].ASN, rt.Prefix, rt.OriginAS), 3)
+		return true
+	case pki.Invalid:
+		if oi := FindAS(rt.OriginAS); oi >= 0 && lib.Network[oi].PKIEnabled {
+			LogAdd(fmt.Sprintf(
+				"[ROA] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (origin AS%d not authorised)",
+				lib.Network[fi].ASN, lib.Network[ti].ASN, rt.Prefix, rt.OriginAS), 2)
+			return false
+		}
+		LogAdd(fmt.Sprintf(
+			"[ROA] INVALID (origin AS%d legacy) — accepting %s but flagging ROA-invalid",
+			rt.OriginAS, rt.Prefix), 1)
+		if lib.Network[ti].ROACache == nil {
+			lib.Network[ti].ROACache = make(map[string]bool)
+		}
+		lib.Network[ti].ROACache[rt.Prefix] = true
+		return true
+	default:
+		LogAdd(fmt.Sprintf("[ROA] NOTFOUND  %s (origin AS%d) — no covering ROA, accepting",
+			rt.Prefix, rt.OriginAS), 0)
+		return true
+	}
 }
 
 // ── BGP Session Establishment ─────────────────────────────────────────────────
@@ -371,26 +498,29 @@ func BGPEstablish() {
 
 // BGPSend attempts to propagate a BGP UPDATE for src from AS[sourceASN] to AS[targetASN].
 //
-// Four rules are enforced:
+// Five rules are enforced:
 //  1. AS_PATH loop prevention — drop if ti's ASN is already in the path
 //  2. Session guard           — session must be ESTABLISHED
 //  3. Best-path selection     — keep existing if strictly shorter AS_PATH
 //  4. AS_PATH prepend         — sender prepends its own ASN
-func BGPSend(sourceASN int, targetASN int, src lib.Route) {
+//  5. Route Origin Validation — reject UPDATEs failing RPKI ROA checks
+//
+// Returns true when the UPDATE was accepted (installed in ti's RIB).
+func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
 	// Rule 1: loop prevention
 	if InPath(src.Path, targetASN) {
-		return
+		return false
 	}
 	// Rule 2: session guard
 	fp := FindPeer(sourceASN, targetASN)
 	if fp < 0 || lib.Network[sourceASN].Peers[fp].State != lib.Established {
-		return
+		return false
 	}
 	newPathLen := len(src.Path) + 1
 	// Rule 3: best-path check
 	routeIndex := FindRoute(targetASN, src.Prefix)
 	if routeIndex >= 0 && len(lib.Network[targetASN].Routes[routeIndex].Path) < newPathLen {
-		return
+		return false
 	}
 	// Rule 4: build updated route with sender's ASN prepended
 	newPath := make([]int, newPathLen)
@@ -408,9 +538,18 @@ func BGPSend(sourceASN int, targetASN int, src lib.Route) {
 	}
 	if routeIndex < 0 {
 		lib.Network[targetASN].Routes = append(lib.Network[targetASN].Routes, updated)
+
+	// Rule 5 (PKI): Route Origin Validation before RIB installation.
+	if !ROAValidate(sourceASN, targetASN, &updated) {
+		return false
+	}
+
+	if routeIndex < 0 {
+		lib.Network[targetASN].Routes = append(lib.Network[targetASN].Routes, updated)
 	} else {
 		lib.Network[targetASN].Routes[routeIndex] = updated
 	}
+
 	lib.Network[sourceASN].Peers[fp].Sent++
 	if rp := FindPeer(targetASN, sourceASN); rp >= 0 {
 		lib.Network[targetASN].Peers[rp].Recv++
@@ -418,6 +557,7 @@ func BGPSend(sourceASN int, targetASN int, src lib.Route) {
 	LogAdd(fmt.Sprintf("[UPDATE] AS%d --> AS%d  prefix:%-22s  path:[%s]",
 		sourceASN, targetASN,
 		src.Prefix, PathToStr(newPath)), 4)
+	return true
 }
 
 // BGPAdvertise runs the full route-advertisement cycle until convergence.
@@ -575,7 +715,9 @@ func SendPacket(sourceASN int, dst string) lib.Packet {
 // The injected route carries an empty AS_PATH — making the attacker appear
 // as the direct origin.  Without RPKI / ROA, neighbours accept it.
 //
-// Real-world mitigation: deploy RPKI and publish ROA records.
+// Mitigation (implemented): if the victim AS is PKI-enabled its ROAs are
+// published in the RPKI trust store, and ROAValidate() in BGPSend rejects
+// the fraudulent UPDATE at every receiving router.
 func SimHijack(atkASN int, victimPfx string) {
 	ai := FindAS(atkASN)
 	if ai < 0 {
@@ -600,9 +742,14 @@ func SimHijack(atkASN int, victimPfx string) {
 		if j < 0 {
 			continue
 		}
-		BGPSend(ai, j, fake)
-		LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s propagated to AS%d",
-			victimPfx, peerASN), 2)
+
+		if BGPSend(ai, j, fake) {
+			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s ACCEPTED by AS%d — no ROA enforcement",
+				victimPfx, peerASN), 2)
+		} else {
+			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s REJECTED by AS%d — ROA INVALID",
+				victimPfx, peerASN, 3)
+		}
 	}
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
 }

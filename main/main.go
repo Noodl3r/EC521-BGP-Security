@@ -1,7 +1,7 @@
 /*
  * main/main.go
  * Entry point.  Initialises the simulation, shows the welcome screen,
- * then hands control to display.Run() for the interactive menu loop.
+ * then hands control to display.Run() for the interacu loop.
  *
  *  Build:  go build -o bgp_sim ./main/
  *  Run:    go run ./main/
