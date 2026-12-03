@@ -327,13 +327,12 @@ func InitializePKI() {
 	lib.ROVEnabled = true
 	LogAdd("[PKI] RPKI trust anchor (CA) initialised", 0)
 
-	for i := range lib.Network {
-		a := &lib.Network[i]
-		a.ROACache = make(map[string]bool)
-		switch a.ASN {
+	for asn,system := range lib.Network {
+		system.ROACache = make(map[string]bool)
+		switch asn {
 		case 3, 4, 5: // stub ASes enroll; transit ASes stay legacy
-			if err := enrollAS(store, a); err != nil {
-				LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", a.ASN, err), 2)
+			if err := enrollAS(store, system); err != nil {
+				LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
 			}
 		}
 	}
@@ -380,11 +379,10 @@ func EnablePKI(asn int) bool {
 	if lib.RPKI == nil {
 		return false
 	}
-	ai := FindAS(asn)
-	if ai < 0 || lib.Network[ai].PKIEnabled {
+	if FindAS(asn) < 0 || lib.Network[asn].PKIEnabled {
 		return false
 	}
-	if err := enrollAS(lib.RPKI, &lib.Network[ai]); err != nil {
+	if err := enrollAS(lib.RPKI, lib.Network[asn]); err != nil {
 		LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
 		return false
 	}
@@ -401,7 +399,7 @@ func EnablePKI(asn int) bool {
 //	            otherwise accept but flag the route as ROA-invalid, so the
 //	            operator UI can show the attack the RPKI would have caught
 //	            had the origin been enrolled.
-func ROAValidate(fi, ti int, rt *lib.Route) bool {
+func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 	if lib.RPKI == nil || !lib.ROVEnabled {
 		return true
 	}
@@ -409,22 +407,22 @@ func ROAValidate(fi, ti int, rt *lib.Route) bool {
 	switch v {
 	case pki.Valid:
 		LogAdd(fmt.Sprintf("[ROA] VALID   AS%d -> AS%d  %s (origin AS%d)",
-			lib.Network[fi].ASN, lib.Network[ti].ASN, rt.Prefix, rt.OriginAS), 3)
+			sourceASN, targetASN, rt.Prefix, rt.OriginAS), 3)
 		return true
 	case pki.Invalid:
-		if oi := FindAS(rt.OriginAS); oi >= 0 && lib.Network[oi].PKIEnabled {
+		if FindAS(rt.OriginAS) >= 0 && lib.Network[rt.OriginAS].PKIEnabled {
 			LogAdd(fmt.Sprintf(
 				"[ROA] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (origin AS%d not authorised)",
-				lib.Network[fi].ASN, lib.Network[ti].ASN, rt.Prefix, rt.OriginAS), 2)
+				sourceASN, targetASN, rt.Prefix, rt.OriginAS), 2)
 			return false
 		}
 		LogAdd(fmt.Sprintf(
 			"[ROA] INVALID (origin AS%d legacy) — accepting %s but flagging ROA-invalid",
 			rt.OriginAS, rt.Prefix), 1)
-		if lib.Network[ti].ROACache == nil {
-			lib.Network[ti].ROACache = make(map[string]bool)
+		if lib.Network[targetASN].ROACache == nil {
+			lib.Network[targetASN].ROACache = make(map[string]bool)
 		}
-		lib.Network[ti].ROACache[rt.Prefix] = true
+		lib.Network[targetASN].ROACache[rt.Prefix] = true
 		return true
 	default:
 		LogAdd(fmt.Sprintf("[ROA] NOTFOUND  %s (origin AS%d) — no covering ROA, accepting",
@@ -538,6 +536,7 @@ func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
 	}
 	if routeIndex < 0 {
 		lib.Network[targetASN].Routes = append(lib.Network[targetASN].Routes, updated)
+	}
 
 	// Rule 5 (PKI): Route Origin Validation before RIB installation.
 	if !ROAValidate(sourceASN, targetASN, &updated) {
@@ -748,7 +747,7 @@ func SimHijack(atkASN int, victimPfx string) {
 				victimPfx, peerASN), 2)
 		} else {
 			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s REJECTED by AS%d — ROA INVALID",
-				victimPfx, peerASN, 3)
+				victimPfx, peerASN), 3)
 		}
 	}
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)

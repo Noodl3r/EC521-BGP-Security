@@ -52,7 +52,7 @@ func ShowTopology() {
 		}
 
 		pkiCell := lib.DIM + "  --" + lib.RST
-		if lib.Network[i].PKIEnabled {
+		if lib.Network[asn].PKIEnabled {
 			pkiCell = lib.GRN + "RPKI" + lib.RST
 		}
 		fmt.Printf(lib.CYN+"  | "+lib.RST+"%sAS%-4d%s"+lib.CYN+" | "+lib.RST+
@@ -160,7 +160,7 @@ func ShowRoutes() {
 				srcColor = lib.RED
 			}
 			mark := ""
-			if lib.Network[i].ROACache[rt.Prefix] {
+			if lib.Network[asn].ROACache[rt.Prefix] {
 				mark = lib.MAG + " ROA-INVALID" + lib.RST
 			}
 			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
@@ -234,13 +234,12 @@ func ShowPKI() {
 		"  +--------+--------------------------------------+\n" +
 		"  |  ASN   | Certificate Fingerprint              |\n" +
 		"  +--------+--------------------------------------+\n" + lib.RST)
-	for i := range lib.Network {
-		a := &lib.Network[i]
-		if !a.PKIEnabled {
+	for asn, system := range lib.Network {
+		if !system.PKIEnabled {
 			continue
 		}
-		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-5d"+lib.CYN+" | "+lib.RST+
-			lib.GRN+"%-36s"+lib.RST+lib.CYN+" |\n"+lib.RST, a.ASN, a.KeyFP)
+		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
+			lib.GRN+"%-36s"+lib.RST+lib.CYN+" |\n"+lib.RST, asn, system.KeyFP)
 	}
 	fmt.Printf(lib.CYN +
 		"  +--------+--------------------------------------+\n" + lib.RST)
@@ -251,7 +250,7 @@ func ShowPKI() {
 		"  |  ASN   | Prefix              | MaxLen  | Expires           |\n" +
 		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
 	for _, r := range lib.RPKI.ROAs() {
-		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-5d"+lib.CYN+" | "+lib.RST+
+		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
 			"%-19s"+lib.CYN+" | "+lib.RST+"/%-6d"+lib.CYN+" | "+lib.RST+
 			"%-17s"+lib.CYN+" |\n"+lib.RST,
 			r.ASN, r.Prefix, r.MaxLen, r.Expires.Format("2006-01-02 15:04"))
