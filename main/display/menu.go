@@ -9,7 +9,6 @@ import (
 	"bgpsim/lib"
 	"bgpsim/util"
 	"fmt"
-	"strings"
 )
 
 // ── ShowTopology ──────────────────────────────────────────────────────────────
@@ -17,30 +16,34 @@ import (
 // ShowTopology prints the ASCII network diagram and the AS summary table.
 func ShowTopology() {
 	util.Hdr("NETWORK TOPOLOGY")
-	fmt.Printf(lib.BOLD + "  Topology Diagram:\n\n" + lib.RST)
-	fmt.Printf(
-		"           " + lib.GRN + "[AS3 Enterprise-A]\n" + lib.RST +
-			"                  |\n" +
-			"                  | eBGP\n" +
-			"                  |\n" +
+	fmt.Print(lib.BOLD + "  Topology Diagram:\n\n" + lib.RST)
+	fmt.Print(
+		" " + lib.GRN + "        [AS3 Enterprise-A]\n" + lib.RST +
+			"          |\n" +
+			"          | eBGP\n" +
+			"          |\n" +
 			lib.CYN + "  [AS1 TierOne ISP]" + lib.RST +
-			"  <----eBGP---->  " +
+			" <--eBGP--> " +
 			lib.CYN + "[AS2 Regional ISP]" + lib.RST +
-			"  <----eBGP---->  " +
+			" <--eBGP--> " +
 			lib.GRN + "[AS4 Enterprise-B]\n" + lib.RST +
-			"        |        \\\n" +
-			"      eBGP         \\----eBGP----\\         eBGP (via AS2)\n" +
-			"        |                        \\            |\n" +
+			"          |                          |      |                          |\n" +
+			"          | eBGP                     | eBGP | eBGP                     | eBGP\n" +
+			"          |                          |      |                          |\n" +
 			lib.YLW + "  [AS5 DataCenter/CDN]" + lib.RST +
-			"  <-----------eBGP-----------/\n\n")
-
+			" <----eBGP-----+      |               " +
+			lib.GRN + "[AS6 Enterprise-C]\n" + lib.RST +
+			"          |                                 |\n" +
+			"          | eBGP                            | eBGP\n" +
+			"          |                                 |\n" +
+			"          +--------" + lib.MAG + "[AS7 University]" + lib.RST + "---------+\n\n")
 	fmt.Printf(lib.BOLD + "  AS Summary Table:\n\n" + lib.RST)
 	fmt.Printf(lib.CYN +
 		"  +--------+--------------------+------------+----------------------------+------+\n" +
 		"  |  ASN   | Name               | Router-ID  | Owned Prefixes             | PKI  |\n" +
 		"  +--------+--------------------+------------+----------------------------+------+\n" + lib.RST)
 
-	for _,asn := range lib.SystemDisplayOrder {
+	for _, asn := range lib.SystemDisplayOrder {
 		statusColor := lib.GRN
 		if !lib.Network[asn].Alive {
 			statusColor = lib.RED
@@ -87,9 +90,9 @@ func ShowSessions() {
 		" State         | Sent | Recv |\n" +
 		"  +--------------------+--------------------+---------+" +
 		"---------------+------+------+\n" + lib.RST)
-	for _,asn := range lib.SystemDisplayOrder {
-		for _,peerASN := range lib.SystemDisplayOrder {
-			peer,ok := lib.Network[asn].Peers[peerASN]
+	for _, asn := range lib.SystemDisplayOrder {
+		for _, peerASN := range lib.SystemDisplayOrder {
+			peer, ok := lib.Network[asn].Peers[peerASN]
 			if !ok {
 				continue
 			}
@@ -125,7 +128,7 @@ func ShowSessions() {
 func ShowRoutes() {
 	util.Hdr("BGP ROUTING TABLES")
 
-	for _,asn := range lib.SystemDisplayOrder {
+	for _, asn := range lib.SystemDisplayOrder {
 		aliveColor := lib.GRN
 		if !lib.Network[asn].Alive {
 			aliveColor = lib.RED
@@ -234,7 +237,8 @@ func ShowPKI() {
 		"  +--------+--------------------------------------+\n" +
 		"  |  ASN   | Certificate Fingerprint              |\n" +
 		"  +--------+--------------------------------------+\n" + lib.RST)
-	for asn, system := range lib.Network {
+	for _, asn := range lib.SystemDisplayOrder {
+		system := lib.Network[asn]
 		if !system.PKIEnabled {
 			continue
 		}
@@ -340,8 +344,6 @@ func ShowMenu() {
 		"  12)  RPKI / PKI Trust Store                         " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
 		"  13)  Enable PKI for an AS                           " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
-		"  14)  Run Secured Hijack Demo                        " + lib.CYN + "|\n" + lib.RST)
 
 	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
 		"  SYSTEM ──────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
@@ -360,7 +362,7 @@ func ShowMenu() {
 func DoSend() {
 	util.Hdr("SEND A PACKET")
 	fmt.Printf("  Active ASes (possible sources):\n")
-	for _,asn := range lib.SystemDisplayOrder {
+	for _, asn := range lib.SystemDisplayOrder {
 		if lib.Network[asn].Alive {
 			fmt.Printf("    AS%d  %-22s  Router-ID: %s\n",
 				asn, lib.Network[asn].Name, lib.Network[asn].RID)
@@ -373,7 +375,7 @@ func DoSend() {
 		return
 	}
 	fmt.Printf("\n  Available destination prefixes:\n")
-	for _,asn := range lib.SystemDisplayOrder {
+	for _, asn := range lib.SystemDisplayOrder {
 		if lib.Network[asn].Alive {
 			for _, pfx := range lib.Network[asn].Prefixes {
 				fmt.Printf("    [AS%d]  %s\n", asn, pfx)
@@ -391,7 +393,7 @@ func DoSend() {
 func DoHijack() {
 	util.Hdr("BGP ROUTE HIJACK")
 	fmt.Printf("  Active ASes:\n")
-	for _,asn := range lib.SystemDisplayOrder {
+	for _, asn := range lib.SystemDisplayOrder {
 		if lib.Network[asn].Alive {
 			fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
 		}
@@ -401,6 +403,14 @@ func DoHijack() {
 	if err != nil {
 		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
 		return
+	}
+	fmt.Printf("\n  Available victim prefixes:\n")
+	for _, asn := range lib.SystemDisplayOrder {
+		if lib.Network[asn].Alive {
+			for _, pfx := range lib.Network[asn].Prefixes {
+				fmt.Printf("    [AS%d]  %s\n", asn, pfx)
+			}
+		}
 	}
 	fmt.Printf("  Enter victim prefix to hijack (e.g. 203.0.113.0/24): ")
 	pfx := util.ReadString()
@@ -413,7 +423,7 @@ func DoHijack() {
 func DoBlackhole() {
 	util.Hdr("BGP BLACKHOLE")
 	fmt.Printf("  Active ASes:\n")
-	for _,asn := range lib.SystemDisplayOrder {
+	for _, asn := range lib.SystemDisplayOrder {
 		if lib.Network[asn].Alive {
 			fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
 		}
@@ -434,9 +444,9 @@ func DoEnablePKI() {
 	util.Hdr("ENABLE PKI FOR AN AS")
 	fmt.Printf("  Legacy (unenrolled) ASes:\n")
 	any := false
-	for i := range lib.Network {
-		if !lib.Network[i].PKIEnabled {
-			fmt.Printf("    AS%d  %s\n", lib.Network[i].ASN, lib.Network[i].Name)
+	for _, asn := range lib.SystemDisplayOrder {
+		if !lib.Network[asn].PKIEnabled {
+			fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
 			any = true
 		}
 	}
@@ -458,53 +468,6 @@ func DoEnablePKI() {
 		fmt.Printf(lib.RED+
 			"\n  Could not enroll AS%d (unknown, offline, or already enrolled).\n"+lib.RST, asn)
 	}
-}
-
-// DoSecuredHijack handles option 14: a guided demo that injects a
-// hijack against a PKI-protected prefix and shows the RPKI verdict.
-func DoSecuredHijack() {
-	util.Hdr("SECURED HIJACK DEMO (RPKI)")
-	fmt.Printf("  PKI-protected victim ASes:\n")
-	for i := range lib.Network {
-		if lib.Network[i].PKIEnabled && lib.Network[i].Alive {
-			fmt.Printf("    AS%d  %-22s  prefixes: %s\n",
-				lib.Network[i].ASN, lib.Network[i].Name,
-				strings.Join(lib.Network[i].Prefixes, ", "))
-		}
-	}
-	fmt.Printf("\n  Enter victim AS number: ")
-	victim, err := util.ReadInt()
-	if err != nil {
-		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
-		return
-	}
-	vi := util.FindAS(victim)
-	if vi < 0 || !lib.Network[vi].PKIEnabled {
-		fmt.Printf(lib.RED +
-			"  Victim must be a live PKI-enabled AS (see list above).\n" + lib.RST)
-		return
-	}
-	pfx := lib.Network[vi].Prefixes[0]
-
-	fmt.Printf("  Enter attacker AS number (any other live AS): ")
-	atk, err := util.ReadInt()
-	if err != nil || atk == victim {
-		fmt.Printf(lib.RED + "  Invalid attacker.\n" + lib.RST)
-		return
-	}
-	if util.FindAS(atk) < 0 {
-		fmt.Printf(lib.RED + "  Attacker AS not found or offline.\n" + lib.RST)
-		return
-	}
-
-	fmt.Printf(lib.BOLD+"\n  Injecting hijack: AS%d falsely originates %s (owned by AS%d)...\n\n"+lib.RST,
-		atk, pfx, victim)
-	util.SimHijack(atk, pfx)
-
-	fmt.Printf(lib.GRN + "\n  Demo complete.  Interpretation:\n" + lib.RST)
-	fmt.Printf("    - Attacker PKI-enabled : UPDATE REJECTED — ROA INVALID (see log, option 4)\n")
-	fmt.Printf("    - Attacker legacy      : UPDATE accepted but FLAGGED ROA-invalid\n")
-	fmt.Printf("      (option 3 marks flagged routes; option 13 closes this gap)\n")
 }
 
 // ── Run ───────────────────────────────────────────────────────────────────────
@@ -562,9 +525,6 @@ func Run() {
 			util.PauseKey()
 		case 13:
 			DoEnablePKI()
-			util.PauseKey()
-		case 14:
-			DoSecuredHijack()
 			util.PauseKey()
 		case 15:
 			util.Restore()
