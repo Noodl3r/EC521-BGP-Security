@@ -1,0 +1,160 @@
+package util
+
+import (
+	"bgpsim/lib"
+)
+
+// ── Network Lookup ────────────────────────────────────────────────────────────
+
+// FindAS returns the slice index of the live (Alive=true) AS with the given
+// ASN.  Returns -1 if the AS does not exist or is currently offline.
+func FindAS(asn int) int {
+	if _, ok := lib.Network[asn]; ok {
+		if lib.Network[asn].Alive {
+			return asn
+		}
+	}
+	return -1
+}
+
+// FindPeer returns the index of the peer slot in Network[sourceASN] that represents
+// a session to peerASN.  Returns -1 if the peer is not configured.
+func FindPeer(sourceASN int, peerASN int) int {
+	if _, ok := lib.Network[sourceASN].Peers[peerASN]; ok {
+		return peerASN
+	}
+	return -1
+}
+
+// FindRoute returns the index of the first valid route matching prefix pfx in
+// Network[ai].Routes.  Returns -1 if no valid route is found.
+func FindRoute(asn int, searchPrefix string) int {
+	for routeIndex := range lib.Network[asn].Routes {
+		if lib.Network[asn].Routes[routeIndex].Prefix == searchPrefix &&
+			lib.Network[asn].Routes[routeIndex].Valid {
+			return routeIndex
+		}
+	}
+	return -1
+}
+
+// InPath returns true if asn appears anywhere in the path slice.
+// Used for AS_PATH loop prevention during BGP UPDATE processing.
+func InPath(path []int, asn int) bool {
+	for _, v := range path {
+		if v == asn {
+			return true
+		}
+	}
+	return false
+}
+
+// ── Network Builder ───────────────────────────────────────────────────────────
+
+// AddPeer appends a new IDLE peer entry to the AS with asn sourceASN.
+func AddPeer(sourceASN int, peerASN int, ebgp bool) {
+	lib.Network[sourceASN].Peers[peerASN] = &lib.Peer{
+		ASN: peerASN, State: lib.Idle, EBGP: ebgp,
+	}
+}
+
+// AddAutonomousSystem creates a new autonomous system and adds it to lib.Network.
+// Additionally, adds local routes for all prefixes.
+func AddAutonomousSystem(asn int, name string, description string, rid string, prefixes []string) {
+	lib.Network[asn] = &lib.AutonomousSystem{
+		ASN: asn, Name: name, Desc: description, RID: rid,
+		Alive: true, Prefixes: prefixes, Peers: make(map[int]*lib.Peer),
+	}
+	for prefixIndex := range prefixes {
+		AddLocalRoute(asn, prefixes[prefixIndex])
+	}
+	lib.SystemDisplayOrder = append(lib.SystemDisplayOrder, asn)
+}
+
+// AddLocalRoute installs a LOCAL-origin route into Network[ai]'s RIB.
+// A LOCAL route has an empty AS_PATH; the AS itself is the origin.
+func AddLocalRoute(asn int, prefix string) {
+	lib.Network[asn].Routes = append(lib.Network[asn].Routes, lib.Route{
+		Prefix:    prefix,
+		Path:      []int{},
+		NextHop:   asn,
+		LocalPref: 100,
+		Valid:     true,
+		OriginAS:  asn,
+		Src:       "LOCAL",
+	})
+}
+
+// ── Network Init ──────────────────────────────────────────────────────────────
+
+// InitSim resets all global state and rebuilds the 7-AS topology.
+// Safe to call multiple times — used by Restore() after attacks.
+//
+// Topology links:
+//   - AS1 <-> AS2, AS3, AS5
+//   - AS2 <-> AS4, AS5
+//   - AS5 <-> AS6, AS7
+//   - AS6 <-> AS7
+func InitSim() {
+	lib.Network = make(map[int]*lib.AutonomousSystem)
+	lib.SystemDisplayOrder = nil
+	lib.EventLog = nil
+	lib.Tick = 0
+
+	// ── AS1: Tier-1 ISP ─────────────────────────────────────────────────
+	AddAutonomousSystem(1, "AS1-TierOne-ISP", "Tier-1 Internet Service Provider",
+		"1.1.1.1", []string{"10.0.0.0/8"})
+
+	// ── AS2: Regional ISP ────────────────────────────────────────────────
+	AddAutonomousSystem(2, "AS2-Regional-ISP", "Regional Internet Service Provider",
+		"2.2.2.2", []string{"172.16.0.0/16"})
+
+	// ── AS3: Enterprise A ────────────────────────────────────────────────
+	AddAutonomousSystem(3, "AS3-Enterprise-A", "Enterprise network, customer of AS1",
+		"3.3.3.3", []string{"192.168.1.0/24"})
+
+	// ── AS4: Enterprise B ────────────────────────────────────────────────
+	AddAutonomousSystem(4, "AS4-Enterprise-B", "Enterprise network, customer of AS2",
+		"4.4.4.4", []string{"192.168.2.0/24"})
+
+	// ── AS5: Data Centre / CDN ───────────────────────────────────────────
+	AddAutonomousSystem(5, "AS5-Datacenter-CDN", "Content Delivery Network / Data Centre",
+		"5.5.5.5", []string{"203.0.113.0/24", "198.51.100.0/24"})
+
+	// ── AS6: Enterprise C ────────────────────────────────────────────────
+	AddAutonomousSystem(6, "AS6-Enterprise-C", "Enterprise network connected to AS5",
+		"6.6.6.6", []string{"192.168.3.0/24"})
+
+	// ── AS7: University ──────────────────────────────────────────────────
+	AddAutonomousSystem(7, "AS7-University", "University network connected to AS5 and AS6",
+		"7.7.7.7", []string{"192.168.4.0/24"})
+
+	// ── eBGP peering pairs (both directions must be registered) ──────────
+	AddPeer(1, 2, true)
+	AddPeer(2, 1, true) // AS1 <-> AS2
+	AddPeer(1, 3, true)
+	AddPeer(3, 1, true) // AS1 <-> AS3
+	AddPeer(1, 5, true)
+	AddPeer(5, 1, true) // AS1 <-> AS5
+	AddPeer(2, 4, true)
+	AddPeer(4, 2, true) // AS2 <-> AS4
+	AddPeer(2, 5, true)
+	AddPeer(5, 2, true) // AS2 <-> AS5
+	AddPeer(5, 6, true)
+	AddPeer(6, 5, true) // AS5 <-> AS6
+	AddPeer(5, 7, true)
+	AddPeer(7, 5, true) // AS5 <-> AS7
+	AddPeer(6, 7, true)
+	AddPeer(7, 6, true) // AS6 <-> AS7
+
+	InitializePKI()
+}
+
+// Restore reinitialises the simulation and reconverges the network from
+// scratch, returning every AS to a fully operational state.
+func Restore() {
+	LogAdd("=== Restoring network to default state ===", 1)
+	InitSim()
+	BGPEstablish()
+	BGPAdvertise()
+}

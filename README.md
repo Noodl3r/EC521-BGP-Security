@@ -28,6 +28,12 @@ go test ./...
 | `util/`           | BGP engine (FSM, UPDATE propagation, attacks) + PKI bootstrap   |
 | `pki/`            | RPKI library: certificates, ROAs, Route Origin Validation       |
 
+## Simulated topology
+
+AS1 peers with AS2, AS3, and AS5; AS2 peers with AS4 and AS5; AS5 peers with
+AS6 (Enterprise C) and AS7 (University); AS6 also peers with AS7. AS1 and AS2
+are transit providers. AS3 through AS7 are RPKI-enabled customer networks.
+
 ## PKI / RPKI layer (`pki/`)
 
 The `pki` package implements a simplified RPKI (RFC 6480) using only the Go
