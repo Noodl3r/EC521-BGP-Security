@@ -6,7 +6,7 @@
  *  Build:  go build -o bgp_sim ./main/
  *  Run:    go run ./main/
  *
- *  Recommended first run : option 10  (Full guided demo)
+ *  Recommended first run : options 1 → 5 → 6 (topology, sessions, routes)
  *  Manual exploration     : options 5 → 6 → 7 in sequence
  */
 package main
