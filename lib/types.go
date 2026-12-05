@@ -72,6 +72,14 @@ type Packet struct {
 	Reason  string // human-readable drop reason (when Dropped = true)
 }
 
+// IP address with layout: address[0]
+type IPAddress struct {
+	Octets [4]int    // 4 element array with each index representing an octet with
+	                 // 0 most significant and 3 least significant
+	PrefixLength int // number of bits in prefix with 0 representing all addresses,
+	                 // and 32 representing a single address
+}
+
 // LogEntry is one timestamped line in the simulation event log.
 type LogEntry struct {
 	Msg   string // message text

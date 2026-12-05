@@ -98,3 +98,32 @@ func SendPacket(sourceASN int, dst string) lib.Packet {
 	LogAdd("[PKT] DROPPED: TTL exceeded", 2)
 	return pkt
 }
+
+// ── IP Address Handling ───────────────────────────────────────────────────────
+
+
+func StringToIPAddress(addressString string) (lib.IPAddress, error) {
+	var address lib.IPAddress
+	_,err := fmt.Sscanf(addressString,"%d.%d.%d.%d/%d",&address.Octets[0],&address.Octets[1],
+			&address.Octets[2],&address.Octets[3],&address.PrefixLength)
+	if err != nil {
+		fmt.Printf(lib.RED + "  Sscanf in StringToIPAddress failed with error: %v.\n" + lib.RST, err)
+		return address, err
+	}
+	for i := range address.Octets{
+		if address.Octets[i] < 0 || address.Octets[i] > 255 {
+			fmt.Printf(lib.RED + "  IP Address octet %d out of valid range\n" + lib.RST, i)
+			return address, fmt.Errorf("IP Address octet %d out of valid range", i)
+		}
+	}
+	if address.PrefixLength < 0 || address.PrefixLength > 32 {
+		fmt.Printf(lib.RED + "  IP Address prefix length out of valid range\n" + lib.RST)
+		return address, fmt.Errorf("IP Address prefix length out of valid range")
+	}
+	return address, nil
+}
+
+func IPAddressToString(address lib.IPAddress) string {
+	return fmt.Sprintf("%d.%d.%d.%d/%d",address.Octets[0],address.Octets[1],
+				address.Octets[2],address.Octets[3],address.PrefixLength)
+}
