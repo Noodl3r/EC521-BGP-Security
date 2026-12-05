@@ -16,27 +16,39 @@ import (
 // ShowTopology prints the ASCII network diagram and the AS summary table.
 func ShowTopology() {
 	util.Hdr("NETWORK TOPOLOGY")
-	fmt.Print(lib.BOLD + "  Topology Diagram:\n\n" + lib.RST)
+	fmt.Print(lib.BOLD + "  Network Diagram:\n\n" + lib.RST)
 	fmt.Print(
-		" " + lib.GRN + "        [AS3 Enterprise-A]\n" + lib.RST +
+		"" + lib.GRN + "[AS3 Enterprise-A]\n" + lib.RST +
 			"          |\n" +
-			"          | eBGP\n" +
 			"          |\n" +
-			lib.CYN + "  [AS1 TierOne ISP]" + lib.RST +
-			" <--eBGP--> " +
+			"" + lib.CYN + "[AS1 TierOne ISP]" + lib.RST +
+			" ------ " +
 			lib.CYN + "[AS2 Regional ISP]" + lib.RST +
-			" <--eBGP--> " +
+			" ------ " +
 			lib.GRN + "[AS4 Enterprise-B]\n" + lib.RST +
-			"          |                          |      |                          |\n" +
-			"          | eBGP                     | eBGP | eBGP                     | eBGP\n" +
-			"          |                          |      |                          |\n" +
-			lib.YLW + "  [AS5 DataCenter/CDN]" + lib.RST +
-			" <----eBGP-----+      |               " +
-			lib.GRN + "[AS6 Enterprise-C]\n" + lib.RST +
-			"          |                                 |\n" +
-			"          | eBGP                            | eBGP\n" +
-			"          |                                 |\n" +
-			"          +--------" + lib.MAG + "[AS7 University]" + lib.RST + "---------+\n\n")
+			"          |" + "                          " + "|\n" +
+			"          |" + "                          " + "|\n" +
+			lib.YLW + " [AS5 DataCenter/CDN]" + lib.RST + "----------------+\n" +
+			"               |" + "              	     " + "|\n" +
+			"               |" + "              	     " + "|\n" +
+			" " + lib.GRN + "[AS6 Enterprise-C]" + lib.RST +
+			" ------ " +
+			lib.MAG + "[AS7 University]\n\n" + lib.RST)
+
+	fmt.Printf(lib.BOLD + "  Direct eBGP Sessions:\n" + lib.RST)
+	for _, asn := range lib.SystemDisplayOrder {
+		for _, peerASN := range lib.SystemDisplayOrder {
+			if peerASN <= asn {
+				continue
+			}
+			if _, connected := lib.Network[asn].Peers[peerASN]; !connected {
+				continue
+			}
+			fmt.Printf("    AS%d (%s) <--> AS%d (%s)\n",
+				asn, lib.Network[asn].Name, peerASN, lib.Network[peerASN].Name)
+		}
+	}
+	fmt.Println()
 	fmt.Printf(lib.BOLD + "  AS Summary Table:\n\n" + lib.RST)
 	fmt.Printf(lib.CYN +
 		"  +--------+--------------------+------------+----------------------------+------+\n" +
