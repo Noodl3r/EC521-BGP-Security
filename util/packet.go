@@ -3,7 +3,6 @@ package util
 import (
 	"bgpsim/lib"
 	"fmt"
-	"strings"
 )
 
 // ── Packet Routing ────────────────────────────────────────────────────────────
@@ -15,7 +14,7 @@ func bestRoute(asn int, dst lib.IPAddress) int {
 	best, bestLen, bestLP := -1, 9999, -1
 	for r := range lib.Network[asn].Routes {
 		rt := &lib.Network[asn].Routes[r]
-		if !rt.Valid || !AddressInPrefix(dst,rt.Prefix) {
+		if !rt.Valid || !lib.AddressInPrefix(dst,rt.Prefix) {
 			continue
 		}
 		pLen := len(rt.Path)
@@ -27,76 +26,107 @@ func bestRoute(asn int, dst lib.IPAddress) int {
 	return best
 }
 
-// SendPacket simulates forwarding a packet from sourceASN toward dst.
+// SendRouteTestPacket simulates forwarding a packet from sourceASN toward dst.
 // Returns a Packet recording the full path taken and the final outcome.
-func SendPacket(sourceASN int, dst lib.IPAddress) lib.Packet {
-	pkt := lib.Packet{SourceASN: sourceASN, DestinationAddress: dst}
-	
-	sourceASN = FindAS(sourceASN)
-	if sourceASN < 0 {
-		pkt.Dropped = true
-		pkt.Reason = "Source AS not found or offline"
-		return pkt
+// The route test does not check if a response is received by the source AS.
+func SendRouteTestPacket(sourceASN int, dst lib.IPAddress) lib.Packet {
+	if FindAS(sourceASN) < 0 {
+		packet := lib.Packet{
+			SourceASN: sourceASN,
+			SourceAddress: lib.Network[sourceASN].RID,
+			DestinationAddress: dst,
+			TTL: lib.MaxPath,
+			Hops: []int{sourceASN},
+			Dropped: true,
+			Reason: "Source AS not found or offline",
+		}
+		return packet
 	}
-	pkt.SourceAddress = lib.Network[sourceASN].RID
-	pkt.Hops = append(pkt.Hops, sourceASN)
-	LogAdd(fmt.Sprintf("[PKT] New packet  src:AS%d(%s)  dst:%s",
-		sourceASN, lib.Network[sourceASN].Name, pkt.DestinationAddress.Representation), 0)
 
-	for hop := 0; hop < lib.MaxPath; hop++ {
-		// ── Delivery: current AS owns this prefix ─────────────────────────
-		for _, pfx := range lib.Network[sourceASN].Prefixes {
-			if AddressInPrefix(pkt.DestinationAddress,pfx) {
-				LogAdd(fmt.Sprintf("[PKT] DELIVERED to AS%d (%s) in %d hop(s)",
-					sourceASN, lib.Network[sourceASN].Name, hop), 3)
-				return pkt
-			}
-		}
-		// ── Route lookup ──────────────────────────────────────────────────
-		ri := bestRoute(sourceASN, pkt.DestinationAddress)
-		if ri < 0 {
+	packet := lib.Packet{
+		SourceASN: sourceASN,
+		SourceAddress: lib.Network[sourceASN].RID,
+		DestinationAddress: dst,
+		TTL: lib.MaxPath,
+		Hops: []int{sourceASN},
+	}
+
+	LogAdd(fmt.Sprintf("[PKT] New packet  src:AS%d(%s)  dst:%s",
+		sourceASN, lib.Network[sourceASN].Name, packet.DestinationAddress.Representation), 0)
+
+	currentASN := sourceASN
+	for packet.TTL > 0 {
+		newASN, routeIndex := RoutePacketFromAS(currentASN,&packet)
+		switch newASN {
+		case -1:
+			LogAdd(fmt.Sprintf("[PKT] DROPPED: AS%d is unreachable / offline", currentASN), 2)
+			packet.Dropped = true
+			packet.Reason = fmt.Sprintf("AS%d is unreachable or offline", currentASN)
+			return packet
+		case -2:
 			LogAdd(fmt.Sprintf("[PKT] DROPPED at AS%d: no route to %s",
-				sourceASN, pkt.DestinationAddress.Representation), 2)
-			pkt.Dropped = true
-			pkt.Reason = fmt.Sprintf("No route to %s at AS%d", pkt.DestinationAddress.Representation, sourceASN)
-			return pkt
-		}
-		nh := lib.Network[sourceASN].Routes[ri].NextHop
-		// ── Next-hop = self: hijack capture or loop ───────────────────────
-		if nh == sourceASN {
-			if lib.Network[sourceASN].Routes[ri].Src == "HIJACK" {
+				currentASN, packet.DestinationAddress.Representation), 2)
+			packet.Dropped = true
+			packet.Reason = fmt.Sprintf("No route to %s at AS%d",
+				packet.DestinationAddress.Representation, currentASN)
+			return packet
+		case currentASN:
+			switch lib.Network[sourceASN].Routes[routeIndex].Src {
+			case "LOCAL":
+				LogAdd(fmt.Sprintf("[PKT] DELIVERED to AS%d (%s) in %d hop(s)",
+					currentASN, lib.Network[currentASN].Name, len(packet.Hops)-1), 3)
+			case "HIJACK":
 				LogAdd(fmt.Sprintf(
-					"[PKT] CAPTURED at hijacker AS%d — traffic blackholed!",
+					"[PKT] CAPTURED by hijacker at AS%d!",
 					sourceASN), 2)
-				pkt.Reason = fmt.Sprintf(
+				packet.Dropped = true
+				packet.Reason = fmt.Sprintf(
 					"Captured by hijacker AS%d (prefix not legitimately owned)",
 					sourceASN)
-			} else {
+			default:
 				LogAdd(fmt.Sprintf(
-					"[PKT] DROPPED at AS%d: routing loop (next-hop = self)",
-					sourceASN), 2)
-				pkt.Reason = "Routing loop: next-hop equals current AS"
+					"[PKT] DROPPED at AS%d: routing loop (next-hop = self) %s",
+					sourceASN,lib.Network[sourceASN].Routes[routeIndex].Src), 2)
+				packet.Dropped = true
+				packet.Reason = "Routing loop: next-hop equals current AS"
 			}
-			pkt.Dropped = true
-			return pkt
+			return packet
 		}
-		// ── Forward to next hop ───────────────────────────────────────────
+
 		LogAdd(fmt.Sprintf("[PKT] AS%d --> AS%d  (route-source: %s)",
-			sourceASN, nh, lib.Network[sourceASN].Routes[ri].Src), 0)
-		ni := FindAS(nh)
-		if ni < 0 {
-			LogAdd(fmt.Sprintf("[PKT] DROPPED: AS%d is unreachable / offline", nh), 2)
-			pkt.Dropped = true
-			pkt.Reason = fmt.Sprintf("AS%d is unreachable or offline", nh)
-			return pkt
-		}
-		pkt.Hops = append(pkt.Hops, nh)
-		sourceASN = ni
+			currentASN, newASN, lib.Network[currentASN].Routes[routeIndex].Src), 0)
+		currentASN = newASN
 	}
 
-	pkt.Dropped = true
-	pkt.Reason = "TTL exceeded (too many hops)"
+	packet.Dropped = true
+	packet.Reason = "TTL exceeded (too many hops)"
 	LogAdd("[PKT] DROPPED: TTL exceeded", 2)
-	return pkt
+	return packet
 }
 
+// RoutePacket sends a packet from the currentASN towards the packet.DestinationAddress
+func RoutePacketFromAS(currentASN int, packet *lib.Packet) (int,int) {
+	currentASN = FindAS(currentASN)
+	if currentASN < 0 {
+		return -1,0
+	}
+
+	// Look for the route index to the prefix containing the destination address
+	bestRouteIndex := bestRoute(currentASN, packet.DestinationAddress)
+	if bestRouteIndex < 0 {
+		return -2,0
+	}
+	nextASN := lib.Network[currentASN].Routes[bestRouteIndex].NextHop
+	
+	if currentASN == nextASN {
+		return nextASN,bestRouteIndex
+	}
+
+	// Increment sent/recv counters and update packet hops
+	packet.Hops = append(packet.Hops,nextASN)
+	packet.TTL -= 1
+	lib.Network[currentASN].Peers[nextASN].Sent += 1
+	lib.Network[nextASN].Peers[currentASN].Recv += 1
+
+	return nextASN, bestRouteIndex
+}

@@ -30,7 +30,7 @@ func FindPeer(sourceASN int, peerASN int) int {
 // Network[ai].Routes.  Returns -1 if no valid route is found.
 func FindRoute(asn int, searchAddress lib.IPAddress) int {
 	for routeIndex := range lib.Network[asn].Routes {
-		if AddressInPrefix(searchAddress, lib.Network[asn].Routes[routeIndex].Prefix) &&
+		if lib.AddressInPrefix(searchAddress, lib.Network[asn].Routes[routeIndex].Prefix) &&
 			lib.Network[asn].Routes[routeIndex].Valid {
 			return routeIndex
 		}
@@ -64,12 +64,13 @@ func AddAutonomousSystem(asn int, name string, description string, rid string, p
 	prefixAddresses := make([]lib.IPAddress,len(prefixes))
 	var err error
 	for i := range prefixes {
-		prefixAddresses[i],err = StringToIPAddress(prefixes[i])
+		prefixAddresses[i],err = lib.StringToIPAddress(prefixes[i])
 		if err != nil {
 			return
 		}
 	}
-	ridAddress, err := StringToIPAddress(rid)
+	ridAddress, err := lib.StringToIPAddress(rid)
+
 	lib.Network[asn] = &lib.AutonomousSystem{
 		ASN: asn, Name: name, Desc: description, RID: ridAddress,
 		Alive: true, Prefixes: prefixAddresses, Peers: make(map[int]*lib.Peer),

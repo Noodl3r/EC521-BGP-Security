@@ -176,7 +176,7 @@ func ShowRoutes() {
 				srcColor = lib.RED
 			}
 			mark := ""
-			if lib.Network[asn].ROACache[rt.Prefix] {
+			if lib.Network[asn].ROACache[rt.Prefix.Representation] {
 				mark = lib.MAG + " ROA-INVALID" + lib.RST
 			}
 			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
@@ -396,9 +396,9 @@ func DoSend() {
 		}
 	}
 	fmt.Printf("\n  Enter destination IPv4 address (e.g. 192.168.2.0): ")
-	dst,err := util.StringToIPAddress(util.ReadString())
+	dst,err := lib.StringToIPAddress(util.ReadString())
 	fmt.Println()
-	pkt := util.SendPacket(src, dst)
+	pkt := util.SendRouteTestPacket(src, dst)
 	ShowPkt(&pkt)
 }
 
@@ -426,7 +426,7 @@ func DoHijack() {
 		}
 	}
 	fmt.Printf("  Enter victim prefix to hijack (e.g. 203.0.113.0/24): ")
-	pfx,err := util.StringToIPAddress(util.ReadString())
+	pfx,err := lib.StringToIPAddress(util.ReadString())
 	util.SimHijack(atk, pfx)
 	fmt.Printf(lib.RED +
 		"\n  Hijack injected.  Use option 3 to inspect routing tables.\n" + lib.RST)

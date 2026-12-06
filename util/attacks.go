@@ -92,7 +92,7 @@ func SimBlackhole(tgtASN int) {
 		}
 		for r := range lib.Network[i].Routes {
 			for _, tgtPfx := range lib.Network[ti].Prefixes {
-				if AddressInPrefix(tgtPfx,lib.Network[i].Routes[r].Prefix) {
+				if lib.AddressInPrefix(tgtPfx,lib.Network[i].Routes[r].Prefix) {
 					lib.Network[i].Routes[r].Valid = false
 				}
 			}

@@ -63,7 +63,7 @@ type AutonomousSystem struct {
 
 	// ── PKI / RPKI state ─────────────────────────────────────────────
 	PKIEnabled bool               // true = this AS holds a certificate and signs ROAs
-	ROACache   map[IPAddress]bool // prefix -> ROA verdict seen at install time
+	ROACache   map[string]bool    // prefix -> ROA verdict seen at install time
 	KeyFP      string             // short certificate fingerprint for display
 }
 
@@ -72,6 +72,7 @@ type Packet struct {
 	SourceAddress      IPAddress // source IP  (Router-ID of the originating AS or test server)
 	DestinationAddress IPAddress // destination IP address
 	SourceASN  int    // source AS number
+	TTL int           // time-to-live
 	Hops    []int     // ordered AS numbers visited during forwarding
 	Dropped bool      // true = packet was discarded before delivery
 	Reason  string    // human-readable drop reason (when Dropped = true)
@@ -129,5 +130,5 @@ func StringToIPAddress(addressString string) (IPAddress, error) {
 // e.g.  192.168.1.45 is in 192.168.1.0/24
 //       192.168.72.83 is not in 192.168.1.0/24
 func AddressInPrefix(testAddress IPAddress, prefix IPAddress) bool {
-	return prefix.IntegerValue >> prefix.PrefixLength == testAddress.IntegerValue >> prefix.PrefixLength
+	return prefix.IntegerValue >> (32-prefix.PrefixLength) == testAddress.IntegerValue >> (32-prefix.PrefixLength)
 }

@@ -25,7 +25,7 @@ func InitializePKI() {
 	LogAdd("[PKI] RPKI trust anchor (CA) initialised", 0)
 
 	for asn, system := range lib.Network {
-		system.ROACache = make(map[lib.IPAddress]bool)
+		system.ROACache = make(map[string]bool)
 		switch asn {
 		case 3, 4, 5, 6, 7: // customer/stub ASes enroll; transit ASes stay legacy
 			if err := enrollAS(store, system); err != nil {
@@ -112,9 +112,9 @@ func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 			"[ROA] INVALID (origin AS%d legacy) — accepting %s but flagging ROA-invalid",
 			rt.OriginAS, rt.Prefix.Representation), 1)
 		if lib.Network[targetASN].ROACache == nil {
-			lib.Network[targetASN].ROACache = make(map[lib.IPAddress]bool)
+			lib.Network[targetASN].ROACache = make(map[string]bool)
 		}
-		lib.Network[targetASN].ROACache[rt.Prefix] = true
+		lib.Network[targetASN].ROACache[rt.Prefix.Representation] = true
 		return true
 	default:
 		LogAdd(fmt.Sprintf("[ROA] NOTFOUND  %s (origin AS%d) — no covering ROA, accepting",
