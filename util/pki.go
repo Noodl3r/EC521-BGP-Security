@@ -4,8 +4,6 @@ import (
 	"bgpsim/lib"
 	"bgpsim/pki"
 	"fmt"
-	"strconv"
-	"strings"
 )
 
 // ── PKI / RPKI Bootstrap ──────────────────────────────────────────────────────
@@ -22,12 +20,12 @@ func InitializePKI() {
 		LogAdd(fmt.Sprintf("[PKI] trust store init failed: %v", err), 2)
 		return
 	}
-	lib.RPKI = store
+	pki.RPKI = store
 	lib.ROVEnabled = true
 	LogAdd("[PKI] RPKI trust anchor (CA) initialised", 0)
 
 	for asn, system := range lib.Network {
-		system.ROACache = make(map[string]bool)
+		system.ROACache = make(map[lib.IPAddress]bool)
 		switch asn {
 		case 3, 4, 5, 6, 7: // customer/stub ASes enroll; transit ASes stay legacy
 			if err := enrollAS(store, system); err != nil {
@@ -50,23 +48,18 @@ func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
 	LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
 		a.ASN, a.KeyFP), 0)
 	for _, pfx := range a.Prefixes {
-		maxLen := 32
-		if parts := strings.SplitN(pfx, "/", 2); len(parts) == 2 {
-			if n, err := strconv.Atoi(parts[1]); err == nil {
-				maxLen = n
-			}
-		}
-		roa, err := pki.CreateROA(cert, pfx, maxLen)
+		maxLen := pfx.PrefixLength
+		roa, err := pki.CreateROA(cert, pfx.Representation, maxLen)
 		if err != nil {
-			LogAdd(fmt.Sprintf("[PKI] ROA signing failed for %s: %v", pfx, err), 2)
+			LogAdd(fmt.Sprintf("[PKI] ROA signing failed for %s: %v", pfx.Representation, err), 2)
 			continue
 		}
 		if err := store.PublishROA(roa); err != nil {
-			LogAdd(fmt.Sprintf("[PKI] ROA publish failed for %s: %v", pfx, err), 2)
+			LogAdd(fmt.Sprintf("[PKI] ROA publish failed for %s: %v", pfx.Representation, err), 2)
 			continue
 		}
 		LogAdd(fmt.Sprintf("[PKI] ROA published: AS%d -> %s (maxLen /%d)",
-			a.ASN, pfx, maxLen), 0)
+			a.ASN, pfx.Representation, maxLen), 0)
 	}
 	return nil
 }
@@ -75,13 +68,13 @@ func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
 // for its prefixes (menu option 13).  Returns false when the AS cannot
 // be enrolled (unknown, offline, or already enrolled).
 func EnablePKI(asn int) bool {
-	if lib.RPKI == nil {
+	if pki.RPKI == nil {
 		return false
 	}
 	if FindAS(asn) < 0 || lib.Network[asn].PKIEnabled {
 		return false
 	}
-	if err := enrollAS(lib.RPKI, lib.Network[asn]); err != nil {
+	if err := enrollAS(pki.RPKI, lib.Network[asn]); err != nil {
 		LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
 		return false
 	}
@@ -99,33 +92,33 @@ func EnablePKI(asn int) bool {
 //	            operator UI can show the attack the RPKI would have caught
 //	            had the origin been enrolled.
 func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
-	if lib.RPKI == nil || !lib.ROVEnabled {
+	if pki.RPKI == nil || !lib.ROVEnabled {
 		return true
 	}
-	v := lib.RPKI.RouteOriginValidation(rt.OriginAS, rt.Prefix)
+	v := pki.RPKI.RouteOriginValidation(rt.OriginAS, rt.Prefix.Representation)
 	switch v {
 	case pki.Valid:
 		LogAdd(fmt.Sprintf("[ROA] VALID   AS%d -> AS%d  %s (origin AS%d)",
-			sourceASN, targetASN, rt.Prefix, rt.OriginAS), 3)
+			sourceASN, targetASN, rt.Prefix.Representation, rt.OriginAS), 3)
 		return true
 	case pki.Invalid:
 		if FindAS(rt.OriginAS) >= 0 && lib.Network[rt.OriginAS].PKIEnabled {
 			LogAdd(fmt.Sprintf(
 				"[ROA] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (origin AS%d not authorised)",
-				sourceASN, targetASN, rt.Prefix, rt.OriginAS), 2)
+				sourceASN, targetASN, rt.Prefix.Representation, rt.OriginAS), 2)
 			return false
 		}
 		LogAdd(fmt.Sprintf(
 			"[ROA] INVALID (origin AS%d legacy) — accepting %s but flagging ROA-invalid",
-			rt.OriginAS, rt.Prefix), 1)
+			rt.OriginAS, rt.Prefix.Representation), 1)
 		if lib.Network[targetASN].ROACache == nil {
-			lib.Network[targetASN].ROACache = make(map[string]bool)
+			lib.Network[targetASN].ROACache = make(map[lib.IPAddress]bool)
 		}
 		lib.Network[targetASN].ROACache[rt.Prefix] = true
 		return true
 	default:
 		LogAdd(fmt.Sprintf("[ROA] NOTFOUND  %s (origin AS%d) — no covering ROA, accepting",
-			rt.Prefix, rt.OriginAS), 0)
+			rt.Prefix.Representation, rt.OriginAS), 0)
 		return true
 	}
 }

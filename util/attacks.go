@@ -16,7 +16,7 @@ import (
 // Mitigation (implemented): if the victim AS is PKI-enabled its ROAs are
 // published in the RPKI trust store, and ROAValidate() in BGPSend rejects
 // the fraudulent UPDATE at every receiving router.
-func SimHijack(atkASN int, victimPfx string) {
+func SimHijack(atkASN int, victimPfx lib.IPAddress) {
 	ai := FindAS(atkASN)
 	if ai < 0 {
 		LogAdd("[HIJACK] Attacker AS not found or offline", 2)
@@ -92,7 +92,7 @@ func SimBlackhole(tgtASN int) {
 		}
 		for r := range lib.Network[i].Routes {
 			for _, tgtPfx := range lib.Network[ti].Prefixes {
-				if lib.Network[i].Routes[r].Prefix == tgtPfx {
+				if AddressInPrefix(tgtPfx,lib.Network[i].Routes[r].Prefix) {
 					lib.Network[i].Routes[r].Valid = false
 				}
 			}

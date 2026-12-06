@@ -21,8 +21,10 @@ type Store struct {
 	CA    *x509.Certificate // trust-anchor root certificate
 	caKey *ecdsa.PrivateKey // CA signing key (never leaves the CA)
 	certs map[int]*Cert     // enrolled ASN -> private-key-holding cert
-	roas  []*ROA            // published, verified ROAs
+	roas  []*ROA        // published, verified ROAs
 }
+
+var RPKI *Store         // global RPKI trust store (CA + ROAs)
 
 // NewStore creates a trust store with a freshly generated CA.
 func NewStore() (*Store, error) {
@@ -96,7 +98,7 @@ func (s *Store) ROAs() []*ROA {
 		if out[i].ASN != out[j].ASN {
 			return out[i].ASN < out[j].ASN
 		}
-		return out[i].Prefix < out[j].Prefix
+		return out[i].Prefix.Representation < out[j].Prefix.Representation
 	})
 	return out
 }

@@ -1,5 +1,5 @@
 /*
- * lib/types.go
+ * types.go
  * All domain types and the BGP finite-state-machine enum.
  * This package has no local dependencies — it is the base of the
  * import graph.
@@ -8,6 +8,11 @@
  *   Idle → Connect → Active → OpenSent → OpenConfirm → Established
  */
 package lib
+
+import (
+	"strings"
+	"fmt"
+)
 
 // ── BGP Finite State Machine ──────────────────────────────────────────────────
 
@@ -27,13 +32,13 @@ const (
 
 // Route is one entry in a BGP Routing Information Base (RIB).
 type Route struct {
-	Prefix    string // destination prefix  e.g. "203.0.113.0/24"
-	Path      []int  // AS_PATH — ASNs from nearest hop to origin
-	NextHop   int    // next-hop AS number
-	LocalPref int    // LOCAL_PREF  (higher value = more preferred)
-	Valid     bool   // false = withdrawn / inactive
-	OriginAS  int    // ASN that first originated this prefix
-	Src       string // "LOCAL" | "eBGP" | "iBGP" | "HIJACK"
+	Prefix    IPAddress // destination prefix  e.g. "203.0.113.0/24"
+	Path      []int     // AS_PATH — ASNs from nearest hop to origin
+	NextHop   int       // next-hop AS number
+	LocalPref int       // LOCAL_PREF  (higher value = more preferred)
+	Valid     bool      // false = withdrawn / inactive
+	OriginAS  int       // ASN that first originated this prefix
+	Src       string    // "LOCAL" | "eBGP" | "iBGP" | "HIJACK"
 }
 
 // Peer describes one BGP peering session configured on an AS.
@@ -47,37 +52,29 @@ type Peer struct {
 
 // AutonomousSystem models a single BGP-speaking network.
 type AutonomousSystem struct {
-	ASN      int      // globally unique AS Number
-	Name     string   // human-readable label e.g. "AS1-TierOne-ISP"
-	RID      string   // BGP Router-ID (dotted-IPv4 format)
-	Prefixes []string // IP prefixes legitimately owned by this AS
+	ASN      int       // globally unique AS Number
+	Name     string    // human-readable label e.g. "AS1-TierOne-ISP"
+	RID      IPAddress // BGP Router-ID (dotted-IPv4 format)
+	Prefixes []IPAddress     // IP prefixes legitimately owned by this AS
 	Peers    map[int]*Peer   // all configured BGP peering sessions
-	Routes   []Route  // BGP Routing Information Base (RIB)
-	Alive    bool     // false = offline / blackholed
-	Desc     string   // short human-readable description
+	Routes   []Route   // BGP Routing Information Base (RIB)
+	Alive    bool      // false = offline / blackholed
+	Desc     string    // short human-readable description
 
 	// ── PKI / RPKI state ─────────────────────────────────────────────
-	PKIEnabled bool            // true = this AS holds a certificate and signs ROAs
-	ROACache   map[string]bool // prefix -> ROA verdict seen at install time
-	KeyFP      string          // short certificate fingerprint for display
+	PKIEnabled bool               // true = this AS holds a certificate and signs ROAs
+	ROACache   map[IPAddress]bool // prefix -> ROA verdict seen at install time
+	KeyFP      string             // short certificate fingerprint for display
 }
 
 // Packet models a data packet being traced hop-by-hop through the network.
 type Packet struct {
-	Src     string // source IP  (Router-ID of the originating AS)
-	Dst     string // destination prefix being looked up
-	SrcASN  int    // source AS number
-	Hops    []int  // ordered AS numbers visited during forwarding
-	Dropped bool   // true = packet was discarded before delivery
-	Reason  string // human-readable drop reason (when Dropped = true)
-}
-
-// IP address with layout: address[0]
-type IPAddress struct {
-	Octets [4]int    // 4 element array with each index representing an octet with
-	                 // 0 most significant and 3 least significant
-	PrefixLength int // number of bits in prefix with 0 representing all addresses,
-	                 // and 32 representing a single address
+	SourceAddress      IPAddress // source IP  (Router-ID of the originating AS or test server)
+	DestinationAddress IPAddress // destination IP address
+	SourceASN  int    // source AS number
+	Hops    []int     // ordered AS numbers visited during forwarding
+	Dropped bool      // true = packet was discarded before delivery
+	Reason  string    // human-readable drop reason (when Dropped = true)
 }
 
 // LogEntry is one timestamped line in the simulation event log.
@@ -85,4 +82,52 @@ type LogEntry struct {
 	Msg   string // message text
 	Level int    // 0=INFO  1=WARN  2=ERROR  3=OK  4=BGP
 	T     int    // simulation tick when this event occurred
+}
+
+// ── IP Address Handling ───────────────────────────────────────────────────────
+
+// IP address with layout: Octets[0].Octets[1].Octets[2].Octets[3]/PrefixLength
+type IPAddress struct {
+	Octets [4]int         // 4 element array with each index representing an octet with
+	                      // 0 most significant and 3 least significant
+	PrefixLength int      // number of bits in prefix with 0 representing all addresses,
+	                      // and 32 representing a single address
+	IntegerValue int      // Integer representation of all octets
+	Representation string // String representation of the ip address
+}
+
+func StringToIPAddress(addressString string) (IPAddress, error) {
+	address := IPAddress{Representation: addressString}
+	var err error
+	if strings.ContainsRune(addressString,'/') {
+		_,err = fmt.Sscanf(addressString,"%d.%d.%d.%d/%d",&address.Octets[0],&address.Octets[1],
+			&address.Octets[2],&address.Octets[3],&address.PrefixLength)
+	} else {
+		_,err = fmt.Sscanf(addressString,"%d.%d.%d.%d",&address.Octets[0],
+			&address.Octets[1],&address.Octets[2],&address.Octets[3])
+			address.PrefixLength = 32
+	}
+	if err != nil {
+		fmt.Printf(RED + "  Sscanf in StringToIPAddress failed with error: %v.\n" + RST, err)
+		return address, err
+	}
+	address.IntegerValue = 256*(256*(256*address.Octets[0]+address.Octets[1])+address.Octets[2])+address.Octets[3]
+	for i := range address.Octets{
+		if address.Octets[i] < 0 || address.Octets[i] > 255 {
+			fmt.Printf(RED + "  IP Address octet %d out of valid range\n" + RST, i)
+			return address, fmt.Errorf("IP Address octet %d out of valid range", i)
+		}
+	}
+	if address.PrefixLength < 0 || address.PrefixLength > 32 {
+		fmt.Printf(RED + "  IP Address prefix length out of valid range\n" + RST)
+		return address, fmt.Errorf("IP Address prefix length out of valid range")
+	}
+	return address, nil
+}
+
+// Checks if an ip address is within a given prefix
+// e.g.  192.168.1.45 is in 192.168.1.0/24
+//       192.168.72.83 is not in 192.168.1.0/24
+func AddressInPrefix(testAddress IPAddress, prefix IPAddress) bool {
+	return prefix.IntegerValue >> prefix.PrefixLength == testAddress.IntegerValue >> prefix.PrefixLength
 }

@@ -24,6 +24,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"time"
+	"bgpsim/lib"
 )
 
 // ROALifetime is how long a freshly created ROA remains valid.
@@ -48,6 +49,10 @@ func CreateROA(cert *Cert, prefix string, maxLen int) (*ROA, error) {
 	if cert == nil || cert.Key == nil {
 		return nil, fmt.Errorf("pki: certificate has no private key")
 	}
+	prefixAddress, err := lib.StringToIPAddress(prefix)
+	if err != nil {
+		return nil, err
+	}
 	exp := time.Now().Add(ROALifetime).UTC().Truncate(time.Second)
 	d := digest(cert.ASN, prefix, maxLen, exp)
 	sig, err := ecdsa.SignASN1(rand.Reader, cert.Key, d)
@@ -56,7 +61,7 @@ func CreateROA(cert *Cert, prefix string, maxLen int) (*ROA, error) {
 	}
 	return &ROA{
 		ASN:     cert.ASN,
-		Prefix:  prefix,
+		Prefix:  prefixAddress,
 		MaxLen:  maxLen,
 		Sig:     sig,
 		CertPem: cert.Pem,
@@ -98,7 +103,7 @@ func VerifyROA(roa *ROA, ca *x509.Certificate) error {
 	if !ok {
 		return fmt.Errorf("certificate public key is not ECDSA")
 	}
-	if !ecdsa.VerifyASN1(pub, digest(roa.ASN, roa.Prefix, roa.MaxLen, roa.Expires), roa.Sig) {
+	if !ecdsa.VerifyASN1(pub, digest(roa.ASN, roa.Prefix.Representation, roa.MaxLen, roa.Expires), roa.Sig) {
 		return fmt.Errorf("ROA signature verification failed")
 	}
 	return nil

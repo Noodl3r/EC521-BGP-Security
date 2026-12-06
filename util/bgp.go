@@ -43,12 +43,12 @@ func BGPEstablish() {
 			// ── CONNECT → OPENSENT ────────────────────────────────────────
 			peer.State = lib.OpenSent
 			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				sourceASN, peerASN, system.RID), 4)
+				sourceASN, peerASN, system.RID.Representation), 4)
 			peer.Sent++
 
 			lib.Network[peerASN].Peers[sourceASN].State = lib.OpenSent
 			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				peerASN, sourceASN, system.RID), 4)
+				peerASN, sourceASN, system.RID.Representation), 4)
 			lib.Network[peerASN].Peers[sourceASN].Sent++
 			peer.Recv++
 
@@ -129,7 +129,7 @@ func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
 	}
 	LogAdd(fmt.Sprintf("[UPDATE] AS%d --> AS%d  prefix:%-22s  path:[%s]",
 		sourceASN, targetASN,
-		src.Prefix, PathToStr(newPath)), 4)
+		src.Prefix.Representation, PathToStr(newPath)), 4)
 	return true
 }
 

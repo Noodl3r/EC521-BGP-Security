@@ -24,6 +24,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"time"
+	"bgpsim/lib"
 )
 
 // ── Validation Results ────────────────────────────────────────────────────────
@@ -90,7 +91,7 @@ func (c *Cert) Fingerprint() string {
 // Any tampering with any field invalidates the signature.
 type ROA struct {
 	ASN     int       // authorised origin AS
-	Prefix  string    // CIDR prefix, e.g. "203.0.113.0/24"
+	Prefix  lib.IPAddress    // CIDR prefix, e.g. "203.0.113.0/24"
 	MaxLen  int       // most specific prefix length authorised
 	Sig     []byte    // ASN.1 ECDSA signature over the digest
 	CertPem string    // PEM certificate of the issuing AS

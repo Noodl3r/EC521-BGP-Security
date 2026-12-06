@@ -28,9 +28,9 @@ func FindPeer(sourceASN int, peerASN int) int {
 
 // FindRoute returns the index of the first valid route matching prefix pfx in
 // Network[ai].Routes.  Returns -1 if no valid route is found.
-func FindRoute(asn int, searchPrefix string) int {
+func FindRoute(asn int, searchAddress lib.IPAddress) int {
 	for routeIndex := range lib.Network[asn].Routes {
-		if lib.Network[asn].Routes[routeIndex].Prefix == searchPrefix &&
+		if AddressInPrefix(searchAddress, lib.Network[asn].Routes[routeIndex].Prefix) &&
 			lib.Network[asn].Routes[routeIndex].Valid {
 			return routeIndex
 		}
@@ -61,19 +61,28 @@ func AddPeer(sourceASN int, peerASN int, ebgp bool) {
 // AddAutonomousSystem creates a new autonomous system and adds it to lib.Network.
 // Additionally, adds local routes for all prefixes.
 func AddAutonomousSystem(asn int, name string, description string, rid string, prefixes []string) {
+	prefixAddresses := make([]lib.IPAddress,len(prefixes))
+	var err error
+	for i := range prefixes {
+		prefixAddresses[i],err = StringToIPAddress(prefixes[i])
+		if err != nil {
+			return
+		}
+	}
+	ridAddress, err := StringToIPAddress(rid)
 	lib.Network[asn] = &lib.AutonomousSystem{
-		ASN: asn, Name: name, Desc: description, RID: rid,
-		Alive: true, Prefixes: prefixes, Peers: make(map[int]*lib.Peer),
+		ASN: asn, Name: name, Desc: description, RID: ridAddress,
+		Alive: true, Prefixes: prefixAddresses, Peers: make(map[int]*lib.Peer),
 	}
 	for prefixIndex := range prefixes {
-		AddLocalRoute(asn, prefixes[prefixIndex])
+		AddLocalRoute(asn, prefixAddresses[prefixIndex])
 	}
 	lib.SystemDisplayOrder = append(lib.SystemDisplayOrder, asn)
 }
 
 // AddLocalRoute installs a LOCAL-origin route into Network[ai]'s RIB.
 // A LOCAL route has an empty AS_PATH; the AS itself is the origin.
-func AddLocalRoute(asn int, prefix string) {
+func AddLocalRoute(asn int, prefix lib.IPAddress) {
 	lib.Network[asn].Routes = append(lib.Network[asn].Routes, lib.Route{
 		Prefix:    prefix,
 		Path:      []int{},
