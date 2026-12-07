@@ -331,7 +331,7 @@ func ShowMenu() {
 	fmt.Printf(lib.CYN + "  |" + lib.RST +
 		"   2)  BGP Session Status                              " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   3)  BGP Routing Tables.                             " + lib.CYN + "|\n" + lib.RST)
+		"   3)  BGP Routing Tables                              " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "  |" + lib.RST +
 		"   4)  Event Log                                       " + lib.CYN + "|\n" + lib.RST)
 
