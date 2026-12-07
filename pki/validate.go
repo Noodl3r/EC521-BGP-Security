@@ -19,9 +19,13 @@ import (
 	"net/netip"
 )
 
-// parsePrefix parses a CIDR string into a netip.Prefix.
-func parsePrefix(p string) (netip.Prefix, error) {
-	return netip.ParsePrefix(p)
+// normalizePrefix parses a CIDR string and clears any host bits.
+func normalizePrefix(p string) (netip.Prefix, error) {
+	prefix, err := netip.ParsePrefix(p)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return prefix.Masked(), nil
 }
 
 // covers reports whether roaPfx contains (or equals) annPfx.
@@ -32,14 +36,14 @@ func covers(roaPfx, annPfx netip.Prefix) bool {
 // RouteOriginValidation returns the ROV verdict for a claimed
 // (originAS, prefix) pair against every ROA in the store.
 func (s *Store) RouteOriginValidation(originAS int, prefix string) ValidationResult {
-	ann, err := parsePrefix(prefix)
+	ann, err := normalizePrefix(prefix)
 	if err != nil {
 		return NotFound // unparsable prefix: no ROA can cover it
 	}
 
 	covered := false
 	for _, roa := range s.roas {
-		roaPfx, err := parsePrefix(roa.Prefix)
+		roaPfx, err := normalizePrefix(roa.Prefix)
 		if err != nil {
 			continue
 		}
@@ -47,7 +51,7 @@ func (s *Store) RouteOriginValidation(originAS int, prefix string) ValidationRes
 			continue
 		}
 		// Announced prefix must not exceed the ROA's authorised maxLength.
-		if ann.Bits() > roaPfx.Bits() && ann.Bits() > roa.MaxLen {
+		if ann.Bits() > roa.MaxLen {
 			covered = true // covered but length-unauthorised
 			continue
 		}

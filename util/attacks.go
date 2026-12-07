@@ -17,16 +17,21 @@ import (
 // published in the RPKI trust store, and ROAValidate() in BGPSend rejects
 // the fraudulent UPDATE at every receiving router.
 func SimHijack(atkASN int, victimPfx string) {
+	prefix, err := normalizePrefix(victimPfx)
+	if err != nil {
+		LogAdd(fmt.Sprintf("[HIJACK] Invalid victim prefix %q: %v", victimPfx, err), 2)
+		return
+	}
 	ai := FindAS(atkASN)
 	if ai < 0 {
 		LogAdd("[HIJACK] Attacker AS not found or offline", 2)
 		return
 	}
 	fake := lib.Route{
-		Prefix: victimPfx, Path: []int{}, NextHop: atkASN,
+		Prefix: prefix, Path: []int{}, NextHop: atkASN,
 		LocalPref: 100, Valid: true, OriginAS: atkASN, Src: "HIJACK",
 	}
-	if ri := FindRoute(ai, victimPfx); ri < 0 {
+	if ri := FindRoute(ai, prefix); ri < 0 {
 		lib.Network[ai].Routes = append(lib.Network[ai].Routes, fake)
 	} else {
 		lib.Network[ai].Routes[ri] = fake
@@ -42,13 +47,14 @@ func SimHijack(atkASN int, victimPfx string) {
 		}
 
 		if BGPSend(ai, j, fake) {
-			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s ACCEPTED by AS%d — no ROA enforcement",
-				victimPfx, peerASN), 2)
+			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s ACCEPTED by AS%d",
+				prefix, peerASN), 2)
 		} else {
 			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s REJECTED by AS%d — ROA INVALID",
-				victimPfx, peerASN), 3)
+				prefix, peerASN), 3)
 		}
 	}
+	BGPAdvertise()
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
 }
 

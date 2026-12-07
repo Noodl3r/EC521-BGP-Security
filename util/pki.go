@@ -10,36 +10,19 @@ import (
 
 // ── PKI / RPKI Bootstrap ──────────────────────────────────────────────────────
 
-// InitializePKI builds the RPKI trust store, enrolls the stub networks
-// (enterprises + CDN), and publishes a ROA for each of their prefixes.
-//
-// The transit ISPs (AS1, AS2) are intentionally left LEGACY (unenrolled)
-// to model partial RPKI deployment: their routes still propagate because
-// Route Origin Validation treats "no covering ROA" as neutral.
+// InitializePKI resets RPKI state. The default network has no trust
+// anchor, enrolled ASes, ROAs, or route-origin validation.
 func InitializePKI() {
-	store, err := pki.NewStore()
-	if err != nil {
-		LogAdd(fmt.Sprintf("[PKI] trust store init failed: %v", err), 2)
-		return
-	}
-	lib.RPKI = store
-	lib.ROVEnabled = true
-	LogAdd("[PKI] RPKI trust anchor (CA) initialised", 0)
-
-	for asn, system := range lib.Network {
-		system.ROACache = make(map[string]bool)
-		switch asn {
-		case 3, 4, 5, 6, 7: // customer/stub ASes enroll; transit ASes stay legacy
-			if err := enrollAS(store, system); err != nil {
-				LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
-			}
-		}
+	lib.RPKI = nil
+	lib.ROVEnabled = false
+	for _, system := range lib.Network {
+		system.PKIEnabled = false
+		system.KeyFP = ""
 	}
 }
 
 // enrollAS issues a certificate to a and publishes one ROA per owned
-// prefix.  It is used both at boot (InitializePKI) and at runtime
-// (EnablePKI, menu option 13).
+// prefix. It is called by EnablePKI (menu option 13).
 func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
 	cert, err := store.Enroll(a.ASN)
 	if err != nil {
@@ -71,21 +54,66 @@ func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
 	return nil
 }
 
-// EnablePKI enrolls a single legacy AS in the RPKI and publishes ROAs
+// EnablePKI enrolls a single AS in the RPKI and publishes ROAs
 // for its prefixes (menu option 13).  Returns false when the AS cannot
 // be enrolled (unknown, offline, or already enrolled).
 func EnablePKI(asn int) bool {
-	if lib.RPKI == nil {
-		return false
-	}
 	if FindAS(asn) < 0 || lib.Network[asn].PKIEnabled {
 		return false
 	}
-	if err := enrollAS(lib.RPKI, lib.Network[asn]); err != nil {
+	store := lib.RPKI
+	if store == nil {
+		var err error
+		store, err = pki.NewStore()
+		if err != nil {
+			LogAdd(fmt.Sprintf("[PKI] trust store init failed: %v", err), 2)
+			return false
+		}
+	}
+	if err := enrollAS(store, lib.Network[asn]); err != nil {
 		LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
 		return false
 	}
+	lib.RPKI = store
+	lib.ROVEnabled = true
+	revalidateRoutes()
 	return true
+}
+
+func revalidateRoutes() {
+	for asn, system := range lib.Network {
+		for i := range system.Routes {
+			route := &system.Routes[i]
+			if !route.Valid || route.Src == "LOCAL" ||
+				lib.RPKI.RouteOriginValidation(route.OriginAS, route.Prefix) != pki.Invalid {
+				continue
+			}
+			route.Valid = false
+			route.ROAInvalid = true
+			LogAdd(fmt.Sprintf(
+				"[ROA] WITHDRAW AS%d route %s (origin AS%d is now INVALID)",
+				asn, route.Prefix, route.OriginAS), 1)
+		}
+	}
+}
+
+func recordRejectedRoute(targetASN int, route lib.Route) {
+	target := lib.Network[targetASN]
+	if target == nil {
+		return
+	}
+	route.Valid = false
+	route.ROAInvalid = true
+	route.Path = append([]int(nil), route.Path...)
+	for i := range target.Routes {
+		existing := &target.Routes[i]
+		if !existing.Valid && existing.ROAInvalid &&
+			existing.Prefix == route.Prefix && existing.OriginAS == route.OriginAS {
+			*existing = route
+			return
+		}
+	}
+	target.Routes = append(target.Routes, route)
 }
 
 // ROAValidate runs Route Origin Validation (RFC 6811) for an incoming
@@ -94,10 +122,7 @@ func EnablePKI(asn int) bool {
 //
 //	Valid    -> accept
 //	NotFound -> accept (partial-deployment neutral), logged at INFO
-//	Invalid  -> REJECT if the origin AS is PKI-enabled (proven fraud);
-//	            otherwise accept but flag the route as ROA-invalid, so the
-//	            operator UI can show the attack the RPKI would have caught
-//	            had the origin been enrolled.
+//	Invalid  -> reject, regardless of whether the origin AS is enrolled.
 func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 	if lib.RPKI == nil || !lib.ROVEnabled {
 		return true
@@ -109,20 +134,11 @@ func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 			sourceASN, targetASN, rt.Prefix, rt.OriginAS), 3)
 		return true
 	case pki.Invalid:
-		if FindAS(rt.OriginAS) >= 0 && lib.Network[rt.OriginAS].PKIEnabled {
-			LogAdd(fmt.Sprintf(
-				"[ROA] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (origin AS%d not authorised)",
-				sourceASN, targetASN, rt.Prefix, rt.OriginAS), 2)
-			return false
-		}
+		recordRejectedRoute(targetASN, *rt)
 		LogAdd(fmt.Sprintf(
-			"[ROA] INVALID (origin AS%d legacy) — accepting %s but flagging ROA-invalid",
-			rt.OriginAS, rt.Prefix), 1)
-		if lib.Network[targetASN].ROACache == nil {
-			lib.Network[targetASN].ROACache = make(map[string]bool)
-		}
-		lib.Network[targetASN].ROACache[rt.Prefix] = true
-		return true
+			"[ROA] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (origin AS%d not authorised)",
+			sourceASN, targetASN, rt.Prefix, rt.OriginAS), 2)
+		return false
 	default:
 		LogAdd(fmt.Sprintf("[ROA] NOTFOUND  %s (origin AS%d) — no covering ROA, accepting",
 			rt.Prefix, rt.OriginAS), 0)

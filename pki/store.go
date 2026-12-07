@@ -41,6 +41,15 @@ func NewStore() (*Store, error) {
 // signed by the trust anchor.  Returns the key-holding Cert, which
 // must be handed to the owning AS only.
 func (s *Store) Enroll(asn int) (*Cert, error) {
+	if s == nil || s.CA == nil {
+		return nil, fmt.Errorf("pki: trust store is not initialized")
+	}
+	if asn <= 0 || uint64(asn) > uint64(^uint32(0)) {
+		return nil, fmt.Errorf("pki: invalid ASN %d", asn)
+	}
+	if s.Enrolled(asn) {
+		return nil, fmt.Errorf("pki: AS%d is already enrolled", asn)
+	}
 	key, err := GenerateKey()
 	if err != nil {
 		return nil, err
@@ -74,24 +83,39 @@ func (s *Store) Cert(asn int) (*Cert, bool) {
 // PublishROA verifies a ROA and, if valid, adds it to the repository.
 // Invalid or forged ROAs are rejected with an error.
 func (s *Store) PublishROA(roa *ROA) error {
+	if s == nil || s.CA == nil {
+		return fmt.Errorf("pki: trust store is not initialized")
+	}
 	if err := VerifyROA(roa, s.CA); err != nil {
 		return fmt.Errorf("ROA rejected: %w", err)
 	}
+	published := cloneROA(roa)
 	// Replace an existing ROA for the same ASN+Prefix.
 	for i, r := range s.roas {
-		if r.ASN == roa.ASN && r.Prefix == roa.Prefix {
-			s.roas[i] = roa
+		if r.ASN == published.ASN && r.Prefix == published.Prefix {
+			s.roas[i] = published
 			return nil
 		}
 	}
-	s.roas = append(s.roas, roa)
+	s.roas = append(s.roas, published)
 	return nil
+}
+
+func cloneROA(roa *ROA) *ROA {
+	cloned := *roa
+	cloned.Sig = append([]byte(nil), roa.Sig...)
+	return &cloned
 }
 
 // ROAs returns all published ROAs, sorted by ASN then prefix.
 func (s *Store) ROAs() []*ROA {
+	if s == nil {
+		return nil
+	}
 	out := make([]*ROA, len(s.roas))
-	copy(out, s.roas)
+	for i, roa := range s.roas {
+		out[i] = cloneROA(roa)
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].ASN != out[j].ASN {
 			return out[i].ASN < out[j].ASN

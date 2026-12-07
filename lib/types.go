@@ -27,13 +27,14 @@ const (
 
 // Route is one entry in a BGP Routing Information Base (RIB).
 type Route struct {
-	Prefix    string // destination prefix  e.g. "203.0.113.0/24"
-	Path      []int  // AS_PATH — ASNs from nearest hop to origin
-	NextHop   int    // next-hop AS number
-	LocalPref int    // LOCAL_PREF  (higher value = more preferred)
-	Valid     bool   // false = withdrawn / inactive
-	OriginAS  int    // ASN that first originated this prefix
-	Src       string // "LOCAL" | "eBGP" | "iBGP" | "HIJACK"
+	Prefix     string // destination prefix  e.g. "203.0.113.0/24"
+	Path       []int  // AS_PATH — ASNs from nearest hop to origin
+	NextHop    int    // next-hop AS number
+	LocalPref  int    // LOCAL_PREF  (higher value = more preferred)
+	Valid      bool   // false = withdrawn / inactive
+	ROAInvalid bool   // true = rejected or withdrawn by Route Origin Validation
+	OriginAS   int    // ASN that first originated this prefix
+	Src        string // "LOCAL" | "eBGP" | "iBGP" | "HIJACK"
 }
 
 // Peer describes one BGP peering session configured on an AS.
@@ -57,9 +58,8 @@ type AutonomousSystem struct {
 	Desc     string        // short human-readable description
 
 	// ── PKI / RPKI state ─────────────────────────────────────────────
-	PKIEnabled bool            // true = this AS holds a certificate and signs ROAs
-	ROACache   map[string]bool // prefix -> ROA verdict seen at install time
-	KeyFP      string          // short certificate fingerprint for display
+	PKIEnabled bool   // true = this AS holds a certificate and signs ROAs
+	KeyFP      string // short certificate fingerprint for display
 }
 
 // Packet models a data packet being traced hop-by-hop through the network.

@@ -35,14 +35,12 @@ func PauseKey() {
 	stdinReader.ReadString('\n') //nolint:errcheck
 }
 
-// Clr clears the terminal screen on both Unix and Windows.
+// Clr clears the terminal screen and scrollback buffer.
 func Clr() {
-	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/c", "cls")
-	} else {
-		cmd = exec.Command("clear")
+		cmd := exec.Command("cmd", "/c", "cls")
+		cmd.Stdout = os.Stdout
+		_ = cmd.Run()
 	}
-	cmd.Stdout = os.Stdout
-	_ = cmd.Run()
+	fmt.Fprint(os.Stdout, "\033[3J\033[2J\033[H")
 }

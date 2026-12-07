@@ -79,7 +79,7 @@ func TestTamperedROA(t *testing.T) {
 	cert, _ := st.Enroll(3)
 	roa, _ := CreateROA(cert, "192.168.1.0/24", 24)
 
-	roa.Prefix = "192.168.1.0/25" // tamper after signing
+	roa.Prefix = "192.168.2.0/24" // tamper after signing while keeping valid ROA bounds
 	if err := st.PublishROA(roa); err == nil ||
 		!strings.Contains(err.Error(), "signature") {
 		t.Fatalf("tampered ROA publish err = %v, want signature failure", err)
@@ -105,5 +105,65 @@ func TestMaxLen(t *testing.T) {
 	}
 	if v := st.RouteOriginValidation(5, "203.0.113.128/25"); v != Invalid {
 		t.Fatalf("over-long sub-prefix = %s, want INVALID", v)
+	}
+}
+
+func TestROACanonicalizationAndBounds(t *testing.T) {
+	st, err := NewStore()
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	cert, err := st.Enroll(5)
+	if err != nil {
+		t.Fatalf("Enroll: %v", err)
+	}
+	roa, err := CreateROA(cert, "192.168.1.42/24", 24)
+	if err != nil {
+		t.Fatalf("CreateROA: %v", err)
+	}
+	if roa.Prefix != "192.168.1.0/24" {
+		t.Fatalf("canonical ROA prefix = %q, want 192.168.1.0/24", roa.Prefix)
+	}
+	if err := st.PublishROA(roa); err != nil {
+		t.Fatalf("PublishROA: %v", err)
+	}
+	if got := st.RouteOriginValidation(5, "192.168.1.99/24"); got != Valid {
+		t.Fatalf("canonical route verdict = %s, want VALID", got)
+	}
+	for _, maxLen := range []int{23, 33} {
+		if _, err := CreateROA(cert, "192.168.1.0/24", maxLen); err == nil {
+			t.Errorf("CreateROA maxLen %d succeeded, want invalid bounds error", maxLen)
+		}
+	}
+	if _, err := CreateROA(cert, "not-a-prefix", 24); err == nil {
+		t.Fatal("CreateROA accepted malformed prefix")
+	}
+}
+
+func TestPublishedROAIsImmutableToCallers(t *testing.T) {
+	st, err := NewStore()
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	cert, err := st.Enroll(5)
+	if err != nil {
+		t.Fatalf("Enroll: %v", err)
+	}
+	roa, err := CreateROA(cert, "192.168.1.0/24", 24)
+	if err != nil {
+		t.Fatalf("CreateROA: %v", err)
+	}
+	if err := st.PublishROA(roa); err != nil {
+		t.Fatalf("PublishROA: %v", err)
+	}
+
+	roa.Prefix = "192.168.2.0/24"
+	roa.Sig[0] ^= 0xff
+	published := st.ROAs()[0]
+	published.Prefix = "192.168.3.0/24"
+	published.Sig[0] ^= 0xff
+
+	if got := st.RouteOriginValidation(5, "192.168.1.0/24"); got != Valid {
+		t.Fatalf("published ROA changed after caller mutation: got %s, want VALID", got)
 	}
 }

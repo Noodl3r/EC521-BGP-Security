@@ -32,7 +32,8 @@ go test ./...
 
 AS1 peers with AS2, AS3, and AS5; AS2 peers with AS4 and AS5; AS5 peers with
 AS6 (Enterprise C) and AS7 (University); AS6 also peers with AS7. AS1 and AS2
-are transit providers. AS3 through AS7 are RPKI-enabled customer networks.
+are transit providers. No AS is RPKI-enrolled by default; use option `13` to
+enroll an AS, create the trust anchor, and publish ROAs for its prefixes.
 
 ## PKI / RPKI layer (`pki/`)
 
@@ -50,20 +51,17 @@ standard library (`crypto/ecdsa`, `crypto/x509`):
   before RIB installation:
   * `VALID` — a ROA authorises this origin AS for the prefix → accept
   * `INVALID` — a ROA covers the prefix but does not authorise the origin
-    → **reject** when the origin AS is PKI-enabled; **accept-but-flag**
-    when the origin is legacy (models partial RPKI deployment)
+    → **reject** the route
   * `NOTFOUND` — no covering ROA → accept (deployment-neutral)
 
 ### Demo walkthrough
 
-1. Options `5 → 6` — establish sessions and advertise routes.  The event
-   log (option `4`) shows a ROA verdict for every UPDATE.
-2. Option `8` — hijack AS5's `203.0.113.0/24` from **AS4** (PKI-enabled):
-   the fraudulent UPDATE is **rejected** at every neighbour.
-3. Option `14` (guided demo) — hijack the same prefix from **AS1** (legacy,
-   unenrolled): the UPDATE is accepted but flagged `ROA-INVALID` in the
-   routing tables (option `3`) — showing why full deployment matters.
-4. Option `13` — enroll the legacy ISPs (AS1, AS2) to close the gap.
+1. Options `5 → 6` — establish sessions and advertise routes with RPKI off.
+2. Option `8` — hijack AS5's `203.0.113.0/24` from AS4; without a covering
+   ROA, the route is accepted.
+3. Option `15` — restore the network, then option `13` — enroll AS5 and
+   publish ROAs for its prefixes.
+4. Repeat the hijack from AS4. The ROA now makes it `INVALID`, so ROV rejects it.
 5. Option `12` — inspect the trust anchor, issued certificates, and ROAs.
 
 ### Menu additions
@@ -71,10 +69,11 @@ standard library (`crypto/ecdsa`, `crypto/x509`):
 | Option | Action                                             |
 |--------|----------------------------------------------------|
 | `12`   | View RPKI / PKI trust store (CA, certs, ROAs)      |
-| `13`   | Enable PKI for a legacy AS (issue cert + ROAs)     |
+| `13`   | Enable PKI for an AS (issue cert + ROAs)            |
 | `14`   | Guided secured-hijack demo                         |
 | `15`   | Restore network (was `10`)                         |
 | `16`   | Exit (was `11`)                                    |
 
-The topology table (option `1`) shows per-AS RPKI enrolment, and the routing
-tables (option `3`) mark routes that failed validation.
+The topology table (option `1`) shows per-AS RPKI enrolment. Routing tables
+(option `3`) list ROV-rejected updates as inactive `REJECT` / `ROA-INVALID`
+rows; these entries are visible for diagnosis but are not used for forwarding.

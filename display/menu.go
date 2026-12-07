@@ -164,6 +164,14 @@ func ShowRoutes() {
 		for r := range lib.Network[asn].Routes {
 			rt := &lib.Network[asn].Routes[r]
 			if !rt.Valid {
+				if !rt.ROAInvalid {
+					continue
+				}
+				shown++
+				fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
+					"%-28s"+lib.CYN+" | "+lib.RED+"%-6s"+lib.CYN+" | "+lib.RST+
+					"%-5d"+lib.CYN+" |"+lib.RST+"\n",
+					rt.Prefix, util.PathToStr(rt.Path), "REJECT", rt.LocalPref)
 				continue
 			}
 			shown++
@@ -174,15 +182,11 @@ func ShowRoutes() {
 			case "HIJACK":
 				srcColor = lib.RED
 			}
-			mark := ""
-			if lib.Network[asn].ROACache[rt.Prefix] {
-				mark = lib.MAG + " ROA-INVALID" + lib.RST
-			}
 			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
 				"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
-				"%-5d"+lib.CYN+" |"+lib.RST+"%s\n",
+				"%-5d"+lib.CYN+" |\n"+lib.RST,
 				rt.Prefix, util.PathToStr(rt.Path),
-				srcColor, rt.Src, lib.RST, rt.LocalPref, mark)
+				srcColor, rt.Src, lib.RST, rt.LocalPref)
 		}
 		if shown == 0 {
 			fmt.Printf("  |  (no routes — run BGP advertisement first)" +
@@ -196,7 +200,7 @@ func ShowRoutes() {
 		lib.GRN + "LOCAL" + lib.RST + " = owned  |  " +
 		lib.CYN + "eBGP" + lib.RST + " = learned externally  |  " +
 		lib.RED + "HIJACK" + lib.RST + " = fraudulent announcement  |  " +
-		lib.MAG + "ROA-INVALID" + lib.RST + " = failed RPKI validation (legacy origin)\n" + lib.RST)
+		lib.MAG + "REJECT" + lib.RST + " = update blocked by ROV  |  " + lib.RST)
 }
 
 // ── ShowLogs ──────────────────────────────────────────────────────────────────
@@ -231,7 +235,7 @@ func ShowLogs() {
 func ShowPKI() {
 	util.Hdr("RPKI / PKI TRUST STORE")
 	if lib.RPKI == nil {
-		fmt.Printf(lib.RED + "  RPKI trust store not initialised.\n" + lib.RST)
+		fmt.Printf(lib.DIM + "  RPKI is not enabled. Use option 13 to enroll an AS.\n" + lib.RST)
 		return
 	}
 
@@ -451,10 +455,10 @@ func DoBlackhole() {
 		"\n  Blackhole applied.  AS%d is now unreachable.\n"+lib.RST, tgt)
 }
 
-// DoEnablePKI handles option 13: enroll a legacy AS in the RPKI.
+// DoEnablePKI handles option 13: enroll an AS in the RPKI.
 func DoEnablePKI() {
 	util.Hdr("ENABLE PKI FOR AN AS")
-	fmt.Printf("  Legacy (unenrolled) ASes:\n")
+	fmt.Printf("  Unenrolled ASes:\n")
 	any := false
 	for _, asn := range lib.SystemDisplayOrder {
 		if !lib.Network[asn].PKIEnabled {

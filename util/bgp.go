@@ -73,12 +73,19 @@ func BGPEstablish() {
 // Five rules are enforced:
 //  1. AS_PATH loop prevention — drop if ti's ASN is already in the path
 //  2. Session guard           — session must be ESTABLISHED
-//  3. Best-path selection     — keep existing if strictly shorter AS_PATH
-//  4. AS_PATH prepend         — sender prepends its own ASN
-//  5. Route Origin Validation — reject UPDATEs failing RPKI ROA checks
+//  3. AS_PATH prepend         — sender prepends its own ASN
+//  4. Route Origin Validation — reject UPDATEs failing RPKI ROA checks
+//  5. Best-path selection     — keep shorter paths and prefer hijacks on ties
 //
 // Returns true when the UPDATE was accepted (installed in ti's RIB).
 func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
+	prefix, err := normalizePrefix(src.Prefix)
+	if err != nil {
+		LogAdd(fmt.Sprintf("[UPDATE] Invalid prefix %q rejected", src.Prefix), 2)
+		return false
+	}
+	src.Prefix = prefix
+
 	// Rule 1: loop prevention
 	if InPath(src.Path, targetASN) {
 		return false
@@ -89,12 +96,7 @@ func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
 		return false
 	}
 	newPathLen := len(src.Path) + 1
-	// Rule 3: best-path check
-	routeIndex := FindRoute(targetASN, src.Prefix)
-	if routeIndex >= 0 && len(lib.Network[targetASN].Routes[routeIndex].Path) < newPathLen {
-		return false
-	}
-	// Rule 4: build updated route with sender's ASN prepended
+	// Rule 3: build updated route with sender's ASN prepended
 	newPath := make([]int, newPathLen)
 	newPath[0] = sourceASN
 	copy(newPath[1:], src.Path)
@@ -103,15 +105,31 @@ func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
 	if !lib.Network[sourceASN].Peers[fp].EBGP {
 		srcLabel = "iBGP"
 	}
+	if src.Src == "HIJACK" {
+		srcLabel = "HIJACK"
+	}
 	updated := lib.Route{
 		Prefix: src.Prefix, Path: newPath,
 		NextHop: sourceASN, LocalPref: 100,
 		Valid: true, OriginAS: src.OriginAS, Src: srcLabel,
 	}
 
-	// Rule 5 (PKI): Route Origin Validation before RIB installation.
+	// Rule 4 (PKI): Route Origin Validation before RIB installation.
 	if !ROAValidate(sourceASN, targetASN, &updated) {
 		return false
+	}
+
+	// Rule 5: best-path check, after ROV so invalid updates are still recorded.
+	routeIndex := FindRoute(targetASN, src.Prefix)
+	if routeIndex >= 0 {
+		existing := lib.Network[targetASN].Routes[routeIndex]
+		if len(existing.Path) < newPathLen {
+			return false
+		}
+		if len(existing.Path) == newPathLen && existing.Src == "HIJACK" && src.Src != "HIJACK" {
+			// Don't let later equal-length legitimate updates erase an accepted hijack.
+			return false
+		}
 	}
 
 	if routeIndex < 0 {

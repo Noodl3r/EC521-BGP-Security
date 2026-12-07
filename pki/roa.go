@@ -35,6 +35,7 @@ const ROALifetime = 12 * time.Hour
 func digest(asn int, prefix string, maxLen int, expires time.Time) []byte {
 	var buf bytes.Buffer
 	_ = binary.Write(&buf, binary.BigEndian, uint32(asn))
+	_ = binary.Write(&buf, binary.BigEndian, uint16(len(prefix)))
 	buf.WriteString(prefix)
 	buf.WriteByte(byte(maxLen))
 	_ = binary.Write(&buf, binary.BigEndian, expires.Unix())
@@ -47,6 +48,29 @@ func digest(asn int, prefix string, maxLen int, expires time.Time) []byte {
 func CreateROA(cert *Cert, prefix string, maxLen int) (*ROA, error) {
 	if cert == nil || cert.Key == nil {
 		return nil, fmt.Errorf("pki: certificate has no private key")
+	}
+	if cert.X509 == nil {
+		return nil, fmt.Errorf("pki: certificate has no X.509 certificate")
+	}
+	if cert.ASN <= 0 || uint64(cert.ASN) > uint64(^uint32(0)) {
+		return nil, fmt.Errorf("pki: invalid ASN %d", cert.ASN)
+	}
+	pfx, err := normalizePrefix(prefix)
+	if err != nil {
+		return nil, fmt.Errorf("pki: invalid ROA prefix: %w", err)
+	}
+	prefix = pfx.String()
+	maxBits := 128
+	if pfx.Addr().Is4() {
+		maxBits = 32
+	}
+	if maxLen < pfx.Bits() || maxLen > maxBits {
+		return nil, fmt.Errorf("pki: maxLength /%d is invalid for prefix %s", maxLen, prefix)
+	}
+	pub, ok := cert.X509.PublicKey.(*ecdsa.PublicKey)
+	if !ok || pub.X == nil || pub.Y == nil || cert.Key.X == nil || cert.Key.Y == nil ||
+		pub.X.Cmp(cert.Key.X) != 0 || pub.Y.Cmp(cert.Key.Y) != 0 {
+		return nil, fmt.Errorf("pki: private key does not match certificate")
 	}
 	exp := time.Now().Add(ROALifetime).UTC().Truncate(time.Second)
 	d := digest(cert.ASN, prefix, maxLen, exp)
@@ -70,6 +94,26 @@ func VerifyROA(roa *ROA, ca *x509.Certificate) error {
 	if roa == nil {
 		return fmt.Errorf("nil ROA")
 	}
+	if ca == nil {
+		return fmt.Errorf("nil trust anchor")
+	}
+	if roa.ASN <= 0 || uint64(roa.ASN) > uint64(^uint32(0)) {
+		return fmt.Errorf("invalid ROA ASN %d", roa.ASN)
+	}
+	pfx, err := normalizePrefix(roa.Prefix)
+	if err != nil {
+		return fmt.Errorf("invalid ROA prefix: %w", err)
+	}
+	if pfx.String() != roa.Prefix {
+		return fmt.Errorf("ROA prefix %q is not canonical; use %q", roa.Prefix, pfx.String())
+	}
+	maxBits := 128
+	if pfx.Addr().Is4() {
+		maxBits = 32
+	}
+	if roa.MaxLen < pfx.Bits() || roa.MaxLen > maxBits {
+		return fmt.Errorf("ROA maxLength /%d is invalid for prefix %s", roa.MaxLen, roa.Prefix)
+	}
 	cert, err := DecodeCertPEM(roa.CertPem)
 	if err != nil {
 		return fmt.Errorf("ROA certificate undecodable: %w", err)
@@ -87,9 +131,20 @@ func VerifyROA(roa *ROA, ca *x509.Certificate) error {
 		return fmt.Errorf("certificate ASN (%s) does not match ROA ASN (AS%d)",
 			cert.Subject.CommonName, roa.ASN)
 	}
+	expectedURI := fmt.Sprintf("spiffe://bgp.example/AS%d", roa.ASN)
+	hasASNURI := false
+	for _, uri := range cert.URIs {
+		if uri.String() == expectedURI {
+			hasASNURI = true
+			break
+		}
+	}
+	if !hasASNURI {
+		return fmt.Errorf("certificate URI does not bind it to AS%d", roa.ASN)
+	}
 
 	// 3. Expiry.
-	if time.Now().After(roa.Expires) {
+	if roa.Expires.IsZero() || !time.Now().Before(roa.Expires) {
 		return fmt.Errorf("ROA expired at %s", roa.Expires.Format(time.RFC3339))
 	}
 
