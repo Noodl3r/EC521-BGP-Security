@@ -108,9 +108,6 @@ func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
 		NextHop: sourceASN, LocalPref: 100,
 		Valid: true, OriginAS: src.OriginAS, Src: srcLabel,
 	}
-	if routeIndex < 0 {
-		lib.Network[targetASN].Routes = append(lib.Network[targetASN].Routes, updated)
-	}
 
 	// Rule 5 (PKI): Route Origin Validation before RIB installation.
 	if !ROAValidate(sourceASN, targetASN, &updated) {

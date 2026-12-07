@@ -47,14 +47,14 @@ type Peer struct {
 
 // AutonomousSystem models a single BGP-speaking network.
 type AutonomousSystem struct {
-	ASN      int      // globally unique AS Number
-	Name     string   // human-readable label e.g. "AS1-TierOne-ISP"
-	RID      string   // BGP Router-ID (dotted-IPv4 format)
-	Prefixes []string // IP prefixes legitimately owned by this AS
-	Peers    map[int]*Peer   // all configured BGP peering sessions
-	Routes   []Route  // BGP Routing Information Base (RIB)
-	Alive    bool     // false = offline / blackholed
-	Desc     string   // short human-readable description
+	ASN      int           // globally unique AS Number
+	Name     string        // human-readable label e.g. "AS1-TierOne-ISP"
+	RID      string        // BGP Router-ID (dotted-IPv4 format)
+	Prefixes []string      // IP prefixes legitimately owned by this AS
+	Peers    map[int]*Peer // all configured BGP peering sessions
+	Routes   []Route       // BGP Routing Information Base (RIB)
+	Alive    bool          // false = offline / blackholed
+	Desc     string        // short human-readable description
 
 	// ── PKI / RPKI state ─────────────────────────────────────────────
 	PKIEnabled bool            // true = this AS holds a certificate and signs ROAs
