@@ -488,16 +488,17 @@ func DoEnablePKI() {
 // It does not return until the user selects option 12 (Exit).
 func Run() {
 	for {
+		util.Clr()
 		ShowMenu()
 
 		choice, err := util.ReadInt()
+		util.Clr()
 		if err != nil {
 			fmt.Printf(lib.RED +
 				"  Invalid input — please enter a number between 1 and 16.\n" + lib.RST)
 			util.PauseKey()
 			continue
 		}
-		util.Clr()
 
 		switch choice {
 		case 1:
