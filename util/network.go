@@ -2,6 +2,7 @@ package util
 
 import (
 	"bgpsim/lib"
+	"net/netip"
 )
 
 // ── Network Lookup ────────────────────────────────────────────────────────────
@@ -33,6 +34,14 @@ func FindRoute(asn int, searchAddress lib.IPAddress) *lib.Route {
 		return r
 	}
 	return nil
+}
+
+func normalizePrefix(prefix string) (string, error) {
+	pfx, err := netip.ParsePrefix(prefix)
+	if err != nil {
+		return "", err
+	}
+	return pfx.Masked().String(), nil
 }
 
 // InPath returns true if asn appears anywhere in the path slice.

@@ -69,6 +69,17 @@ func NewCA() (*x509.Certificate, *ecdsa.PrivateKey, error) {
 func IssueCert(ca *x509.Certificate, caKey *ecdsa.PrivateKey,
 	asn int, pub *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*Cert, error) {
 
+	if ca == nil || caKey == nil || pub == nil || key == nil ||
+		pub.X == nil || pub.Y == nil || key.X == nil || key.Y == nil {
+		return nil, fmt.Errorf("pki: CA and valid AS keys are required")
+	}
+	if asn <= 0 || uint64(asn) > uint64(^uint32(0)) {
+		return nil, fmt.Errorf("pki: invalid ASN %d", asn)
+	}
+	if pub.X.Cmp(key.X) != 0 || pub.Y.Cmp(key.Y) != 0 {
+		return nil, fmt.Errorf("pki: AS public and private keys do not match")
+	}
+
 	skid := sha256.Sum256(pub.X.Bytes())
 	uri, err := url.Parse(fmt.Sprintf("spiffe://bgp.example/AS%d", asn))
 	if err != nil {

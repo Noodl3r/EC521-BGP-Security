@@ -33,14 +33,15 @@ const (
 
 // Route is one entry in a BGP Routing Information Base (RIB).
 type Route struct {
-	Prefix    IPAddress // destination prefix  e.g. "203.0.113.0/24"
-	Path      []int     // AS_PATH — ASNs from nearest hop to origin
-	NextHop   int       // next-hop AS number
-	LocalPref int       // LOCAL_PREF  (higher value = more preferred)
-	Valid     bool      // false = withdrawn / inactive
-	OriginAS  int       // ASN that first originated this prefix
-	Src       string    // "LOCAL" | "eBGP" | "iBGP" | "HIJACK"
-	IsNewRoute  bool      // Is this a new route that needs to be propagated to neighbors
+	Prefix     IPAddress // destination prefix  e.g. "203.0.113.0/24"
+	Path       []int     // AS_PATH — ASNs from nearest hop to origin
+	NextHop    int       // next-hop AS number
+	LocalPref  int       // LOCAL_PREF  (higher value = more preferred)
+	Valid      bool      // false = withdrawn / inactive
+	ROAInvalid bool      // true = rejected or withdrawn by Route Origin Validation
+	OriginAS   int       // ASN that first originated this prefix
+	Src        string    // "LOCAL" | "eBGP" | "iBGP" | "HIJACK"
+	IsNewRoute bool      // Is this a new route that needs to be propagated to neighbors
 }
 
 // Peer describes one BGP peering session configured on an AS.
@@ -57,8 +58,8 @@ type Peer struct {
 type AutonomousSystem struct {
 	ASN      int           // globally unique AS Number
 	Name     string        // human-readable label e.g. "AS1-TierOne-ISP"
-	RID      IPAddress     // BGP Router-ID (dotted-IPv4 format)
-	Prefixes []IPAddress   // IP prefixes legitimately owned by this AS
+	RID      IPAddress                // BGP Router-ID (dotted-IPv4 format)
+	Prefixes []IPAddress              // IP prefixes legitimately owned by this AS
 	Peers          map[int]*Peer      // all configured BGP peering sessions
 	RoutingTable   map[string]*Route  // IP Routing Table, containing only the best routes to each prefix
 	BGPTable       map[string][]Route // BGP Routing Information Base (RIB) - includes all possible routes
@@ -66,9 +67,8 @@ type AutonomousSystem struct {
 	Desc     string        // short human-readable description
 
 	// ── PKI / RPKI state ─────────────────────────────────────────────
-	PKIEnabled bool               // true = this AS holds a certificate and signs ROAs
-	ROACache   map[string]bool    // prefix -> ROA verdict seen at install time
-	KeyFP      string             // short certificate fingerprint for display
+	PKIEnabled bool   // true = this AS holds a certificate and signs ROAs
+	KeyFP      string // short certificate fingerprint for display
 }
 
 // Packet types representing functions of the packet

@@ -12,8 +12,8 @@
 package main
 
 import (
+	"bgpsim/display"
 	"bgpsim/lib"
-	"bgpsim/main/display"
 	"bgpsim/util"
 	"fmt"
 )

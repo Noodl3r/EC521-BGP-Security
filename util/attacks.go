@@ -7,7 +7,7 @@ import (
 
 // ── Attacks ───────────────────────────────────────────────────────────────────
 
-// SimHijack causes atkASN to falsely originate victimPfx and propagate the
+// SimHijack causes atkASN to falsely originate prefix and propagate the
 // fraudulent BGP UPDATE to all ESTABLISHED peers.
 //
 // The injected route carries an empty AS_PATH — making the attacker appear
@@ -16,18 +16,18 @@ import (
 // Mitigation (implemented): if the victim AS is PKI-enabled its ROAs are
 // published in the RPKI trust store, and ROAValidate() in BGPSend rejects
 // the fraudulent UPDATE at every receiving router.
-func SimHijack(atkASN int, victimPfx lib.IPAddress) {
+func SimHijack(atkASN int, prefix lib.IPAddress) {
 	ai := FindAS(atkASN)
 	if ai < 0 {
 		LogAdd("[HIJACK] Attacker AS not found or offline", 2)
 		return
 	}
 	fake := lib.Route{
-		Prefix: victimPfx, Path: []int{}, NextHop: atkASN,
+		Prefix: prefix, Path: []int{}, NextHop: atkASN,
 		LocalPref: 100, Valid: true, OriginAS: atkASN, Src: "HIJACK",
 	}
 
-	vRep := victimPfx.Representation
+	vRep := prefix.Representation
 	lib.Network[ai].BGPTable[vRep] = append(lib.Network[ai].BGPTable[vRep],fake)
 	lib.Network[ai].RoutingTable[vRep] = &lib.Network[ai].BGPTable[vRep][len(lib.Network[ai].BGPTable[vRep])-1]
 
@@ -39,8 +39,9 @@ func SimHijack(atkASN int, victimPfx lib.IPAddress) {
 		if j < 0 {
 			continue
 		}
-		BGPAdvertise()
 	}
+
+	BGPAdvertise()
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
 }
 

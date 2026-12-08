@@ -164,9 +164,21 @@ func ShowRoutes() {
 		for _, prefixAsn := range lib.SystemDisplayOrder {
 			for _, prefix := range lib.Network[prefixAsn].Prefixes {
 				rt, ok := lib.Network[asn].RoutingTable[prefix.Representation]
-				if !ok || !rt.Valid {
+				if !ok {
 					continue
 				}
+				if !rt.Valid {
+					if !rt.ROAInvalid {
+						continue
+					}
+					shown++
+					fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
+						"%-28s"+lib.CYN+" | "+lib.RED+"%-6s"+lib.CYN+" | "+lib.RST+
+						"%-5d"+lib.CYN+" |"+lib.RST+"\n",
+						rt.Prefix, util.PathToStr(rt.Path), "REJECT", rt.LocalPref)
+					continue
+				}
+
 				shown++
 				srcColor := lib.CYN
 				switch rt.Src {
@@ -175,15 +187,11 @@ func ShowRoutes() {
 				case "HIJACK":
 					srcColor = lib.RED
 				}
-				mark := ""
-				if lib.Network[asn].ROACache[rt.Prefix.Representation] {
-					mark = lib.MAG + " ROA-INVALID" + lib.RST
-				}
 				fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
 					"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
-					"%-5d"+lib.CYN+" |"+lib.RST+"%s\n",
+					"%-5d"+lib.CYN+" |\n"+lib.RST,
 					rt.Prefix.Representation, util.PathToStr(rt.Path),
-					srcColor, rt.Src, lib.RST, rt.LocalPref, mark)
+					srcColor, rt.Src, lib.RST, rt.LocalPref)
 			}
 		}
 		if shown == 0 {
@@ -198,7 +206,7 @@ func ShowRoutes() {
 		lib.GRN + "LOCAL" + lib.RST + " = owned  |  " +
 		lib.CYN + "eBGP" + lib.RST + " = learned externally  |  " +
 		lib.RED + "HIJACK" + lib.RST + " = fraudulent announcement  |  " +
-		lib.MAG + "ROA-INVALID" + lib.RST + " = failed RPKI validation (legacy origin)\n" + lib.RST)
+		lib.MAG + "REJECT" + lib.RST + " = update blocked by ROV  |  " + lib.RST)
 }
 
 // ── ShowLogs ──────────────────────────────────────────────────────────────────
@@ -233,7 +241,7 @@ func ShowLogs() {
 func ShowPKI() {
 	util.Hdr("RPKI / PKI TRUST STORE")
 	if pki.RPKI == nil {
-		fmt.Printf(lib.RED + "  RPKI trust store not initialised.\n" + lib.RST)
+		fmt.Printf(lib.DIM + "  RPKI is not enabled. Use option 13 to enroll an AS.\n" + lib.RST)
 		return
 	}
 
@@ -329,7 +337,7 @@ func ShowMenu() {
 	fmt.Printf(lib.CYN + "  |" + lib.RST +
 		"   2)  BGP Session Status                              " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   3)  BGP Routing Tables.                             " + lib.CYN + "|\n" + lib.RST)
+		"   3)  BGP Routing Tables                              " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "  |" + lib.RST +
 		"   4)  Event Log                                       " + lib.CYN + "|\n" + lib.RST)
 
@@ -453,10 +461,10 @@ func DoBlackhole() {
 		"\n  Blackhole applied.  AS%d is now unreachable.\n"+lib.RST, tgt)
 }
 
-// DoEnablePKI handles option 13: enroll a legacy AS in the RPKI.
+// DoEnablePKI handles option 13: enroll an AS in the RPKI.
 func DoEnablePKI() {
 	util.Hdr("ENABLE PKI FOR AN AS")
-	fmt.Printf("  Legacy (unenrolled) ASes:\n")
+	fmt.Printf("  Unenrolled ASes:\n")
 	any := false
 	for _, asn := range lib.SystemDisplayOrder {
 		if !lib.Network[asn].PKIEnabled {
@@ -490,16 +498,17 @@ func DoEnablePKI() {
 // It does not return until the user selects option 12 (Exit).
 func Run() {
 	for {
+		util.Clr()
 		ShowMenu()
 
 		choice, err := util.ReadInt()
+		util.Clr()
 		if err != nil {
 			fmt.Printf(lib.RED +
 				"  Invalid input — please enter a number between 1 and 16.\n" + lib.RST)
 			util.PauseKey()
 			continue
 		}
-		util.Clr()
 
 		switch choice {
 		case 1:

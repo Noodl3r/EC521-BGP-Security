@@ -140,7 +140,6 @@ func processPacketAtAS(asn int, packet *lib.Packet) bool {
 		}
 		return packetIsAtDestination
 	}
-	fmt.Println(*packet)
 
 	// Packet is directed to BGP Router
 	switch packet.Type {
@@ -304,7 +303,6 @@ func processTcpPacket(asn int, packet *lib.Packet){
 
 // Sends the packet through the network, processing it at each AS along its route
 func RoutePacketThroughNetwork(packet *lib.Packet) {
-	fmt.Println(*packet)
 	currentASN := packet.SourceASN
 	for packet.TTL > 0 {
 		nextASN := routePacketFromAS(currentASN,packet)
