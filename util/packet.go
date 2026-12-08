@@ -346,5 +346,4 @@ func RoutePacketThroughNetwork(packet *lib.Packet) {
 	packet.Dropped = true
 	packet.Reason = "TTL exceeded (too many hops)"
 	LogAdd("[PKT] DROPPED: TTL exceeded", 2)
-	return
 }

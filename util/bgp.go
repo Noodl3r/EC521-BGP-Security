@@ -26,7 +26,7 @@ func BGPEstablish() {
 			if peer.State != lib.Idle {
 				continue
 			}
-			establishPeer(sourceASN,peerASN)
+			establishPeer(sourceASN, peerASN)
 		}
 	}
 	LogAdd("=== All BGP sessions are now ESTABLISHED ===", 3)
@@ -35,21 +35,20 @@ func BGPEstablish() {
 // Attempts to establish a BGP peer session between sourceASN and peerASN
 func establishPeer(sourceASN int, peerASN int) {
 	var packet lib.Packet
-	if(lib.Network[peerASN].Peers[sourceASN].State == lib.Idle ||
-	lib.Network[peerASN].Peers[sourceASN].State == lib.Idle) {
+	if lib.Network[peerASN].Peers[sourceASN].State == lib.Idle {
 		// Attempt TCP connection between ASNs
 		packet = CreatePacket(sourceASN, lib.Network[peerASN].RID, lib.TcpPacket)
-		packet.Contents["SYN"]="" // Set the SYN flag on packet
+		packet.Contents["SYN"] = "" // Set the SYN flag on packet
 		RoutePacketThroughNetwork(&packet)
 
 		// Check that the 3-way handshake completed correctly
 		if lib.Network[sourceASN].Peers[peerASN].State < lib.Connect_Established ||
-		lib.Network[peerASN].Peers[sourceASN].State < lib.Connect_Established {
+			lib.Network[peerASN].Peers[sourceASN].State < lib.Connect_Established {
 			// Connection failed, abort
 			lib.Network[sourceASN].Peers[peerASN].State = lib.Active
 			lib.Network[peerASN].Peers[sourceASN].State = lib.Active
 			LogAdd(fmt.Sprintf("[TCP] AS%d <--> AS%d  ==> FAILED TO ESTABLISH",
-			sourceASN, peerASN), 2)
+				sourceASN, peerASN), 2)
 			return
 		}
 		LogAdd(fmt.Sprintf("[TCP] AS%d initiated TCP connection to AS%d",
@@ -64,9 +63,9 @@ func establishPeer(sourceASN int, peerASN int) {
 
 	// Confirm that opens were received
 	if lib.Network[sourceASN].Peers[peerASN].State < lib.OpenConfirm ||
-	lib.Network[peerASN].Peers[sourceASN].State < lib.OpenConfirm {
+		lib.Network[peerASN].Peers[sourceASN].State < lib.OpenConfirm {
 		LogAdd(fmt.Sprintf("[OPEN] AS%d <--> AS%d  ==> FAILED TO ESTABLISH",
-		sourceASN, peerASN), 2)
+			sourceASN, peerASN), 2)
 		return
 	}
 
@@ -77,9 +76,9 @@ func establishPeer(sourceASN int, peerASN int) {
 
 	// Confirm that keepalives were received and peers are fully established
 	if lib.Network[sourceASN].Peers[peerASN].State != lib.Established ||
-	lib.Network[peerASN].Peers[sourceASN].State != lib.Established {
+		lib.Network[peerASN].Peers[sourceASN].State != lib.Established {
 		LogAdd(fmt.Sprintf("[KEEPALIVE] AS%d <--> AS%d  ==> FAILED TO ESTABLISH",
-		sourceASN, peerASN), 2)
+			sourceASN, peerASN), 2)
 		return
 	}
 
@@ -116,8 +115,8 @@ func BGPAdvertise() {
 				if len(route.Path) == 0 {
 					fullAdvertisement[prefix] = fmt.Sprintf("%d;%d%s", asn, route.LocalPref, source)
 				} else {
-					pathString = strings.Trim(strings.ReplaceAll(fmt.Sprint(route.Path)," ",","),"[]")
-					fullAdvertisement[prefix] = fmt.Sprintf("%d,%s;%d%s",asn,pathString,route.LocalPref,source)
+					pathString = strings.Trim(strings.ReplaceAll(fmt.Sprint(route.Path), " ", ","), "[]")
+					fullAdvertisement[prefix] = fmt.Sprintf("%d,%s;%d%s", asn, pathString, route.LocalPref, source)
 				}
 				if route.IsNewRoute {
 					updateAdvertisement[prefix] = fullAdvertisement[prefix]
@@ -132,7 +131,7 @@ func BGPAdvertise() {
 					// No update to send
 					continue
 				}
-				newPacket := CreatePacket(asn,lib.Network[peerASN].RID,lib.AdvertisePacket)
+				newPacket := CreatePacket(asn, lib.Network[peerASN].RID, lib.AdvertisePacket)
 				if peer.IsFreshConnection {
 					newPacket.Contents = fullAdvertisement
 					peer.IsFreshConnection = false
