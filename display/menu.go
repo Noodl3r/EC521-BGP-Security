@@ -213,9 +213,11 @@ func ShowRoutes() {
 func ShowLogs() {
 	util.Hdr("SIMULATION EVENT LOG")
 	start := 0
-	if len(lib.EventLog) > 40 {
-		start = len(lib.EventLog) - 40
-	}
+	/*
+		if len(lib.EventLog) > 40 {
+			start = len(lib.EventLog) - 40
+		}
+	*/
 	for logIndex := start; logIndex < len(lib.EventLog); logIndex++ {
 		e := &lib.EventLog[logIndex]
 		fmt.Printf("  %s[T%03d][%s]%s %s\n",
