@@ -22,6 +22,30 @@ func SimHijack(atkASN int, prefix lib.IPAddress) {
 		LogAdd("[HIJACK] Attacker AS not found or offline", 2)
 		return
 	}
+	victimASN := 0
+	for _, asn := range lib.SystemDisplayOrder {
+		if lib.Network[asn].Alive {
+			for _, ownedPrefix := range lib.Network[asn].Prefixes {
+				if ownedPrefix.Representation == prefix.Representation {
+					victimASN = asn
+					break
+				}
+			}
+		}
+		if victimASN != 0 {
+			break
+		}
+	}
+
+	if victimASN == 0 {
+		LogAdd(fmt.Sprintf("[HIJACK] AS%d cannot hijack unrecognized prefix %s",
+			atkASN, prefix.Representation), 2)
+		return
+	}
+
+	LogAdd(fmt.Sprintf("[HIJACK] AS%d started hijacking %s (legitimate owner AS%d)",
+		atkASN, prefix.Representation, victimASN), 2)
+
 	fake := lib.Route{
 		Prefix: prefix, Path: []int{}, NextHop: atkASN,
 		LocalPref: 100, Valid: true, OriginAS: atkASN,
@@ -29,9 +53,10 @@ func SimHijack(atkASN int, prefix lib.IPAddress) {
 	}
 
 	vRep := prefix.Representation
-	lib.Network[ai].BGPTable[vRep] = append(lib.Network[ai].BGPTable[vRep],fake)
+	lib.Network[ai].BGPTable[vRep] = append(lib.Network[ai].BGPTable[vRep], fake)
 	lib.Network[ai].RoutingTable[vRep] = &lib.Network[ai].BGPTable[vRep][len(lib.Network[ai].BGPTable[vRep])-1]
 
+	propagatedPeers := 0
 	for peerASN, peer := range lib.Network[ai].Peers {
 		if peer.State != lib.Established {
 			continue
@@ -40,10 +65,19 @@ func SimHijack(atkASN int, prefix lib.IPAddress) {
 		if j < 0 {
 			continue
 		}
+		LogAdd(fmt.Sprintf("[HIJACK] AS%d propagating fraudulent UPDATE for %s toward AS%d",
+			atkASN, prefix.Representation, peerASN), 2)
+		propagatedPeers++
 	}
 
 	BGPAdvertise()
-	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
+	if propagatedPeers == 0 {
+		LogAdd(fmt.Sprintf("[HIJACK] AS%d injected %s, but has no established peers",
+			atkASN, prefix.Representation), 2)
+	} else {
+		LogAdd(fmt.Sprintf("[HIJACK] AS%d hijack complete for %s; propagated to %d peer(s)",
+			atkASN, prefix.Representation, propagatedPeers), 2)
+	}
 }
 
 // SimBlackhole takes tgtASN offline by sending BGP NOTIFICATION CEASE to all
@@ -86,7 +120,7 @@ func SimBlackhole(tgtASN int) {
 		}
 		for r := range lib.Network[i].RoutingTable {
 			for _, tgtPfx := range lib.Network[ti].Prefixes {
-				if lib.AddressInPrefix(tgtPfx,lib.Network[i].RoutingTable[r].Prefix) {
+				if lib.AddressInPrefix(tgtPfx, lib.Network[i].RoutingTable[r].Prefix) {
 					lib.Network[i].RoutingTable[r].Valid = false
 				}
 			}

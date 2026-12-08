@@ -433,6 +433,10 @@ func DoHijack() {
 	}
 	fmt.Printf("  Enter victim prefix to hijack (e.g. 203.0.113.0/24): ")
 	pfx, err := lib.StringToIPAddress(util.ReadString())
+	if err != nil {
+		fmt.Printf(lib.RED + "  Invalid prefix.\n" + lib.RST)
+		return
+	}
 	util.SimHijack(atk, pfx)
 	fmt.Printf(lib.RED +
 		"\n  Hijack injected.  Use option 3 to inspect routing tables.\n" + lib.RST)
