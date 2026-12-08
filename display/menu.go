@@ -317,58 +317,51 @@ func ShowPkt(p *lib.Packet) {
 
 // ── ShowMenu ──────────────────────────────────────────────────────────────────
 
+const menuContentWidth = 61
+
+func printMenuOption(number int, label, color string) {
+	fmt.Printf(lib.CYN+"|"+lib.RST+color+"%4d)  %-*s"+lib.RST+lib.CYN+"|\n"+lib.RST,
+		number, menuContentWidth-7, label)
+}
+
 // ShowMenu renders the numbered option list to stdout.
 func ShowMenu() {
 	fmt.Printf(lib.BOLD + lib.CYN +
-		"\n  +=============================================================+\n" +
-		"  |              BGP SIMULATION  --  MAIN MENU                 |\n" +
-		"  +=============================================================+\n" + lib.RST)
+		"\n+=============================================================+\n" +
+		"|              BGP SIMULATION  --  MAIN MENU                  |\n" +
+		"+=============================================================+\n" + lib.RST)
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  VIEW ──────────────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   1)  Network Topology                                " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   2)  BGP Session Status                              " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   3)  BGP Routing Tables                              " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   4)  Event Log                                       " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  VIEW ───────────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	printMenuOption(1, "Network Topology", "")
+	printMenuOption(2, "BGP Session Status", "")
+	printMenuOption(3, "BGP Routing Tables", "")
+	printMenuOption(4, "Event Log", "")
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  BGP OPERATIONS ────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   5)  Establish BGP Sessions                          " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   6)  Run BGP Route Advertisement                     " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  BGP OPERATIONS ─────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	printMenuOption(5, "Establish BGP Sessions", "")
+	printMenuOption(6, "Run BGP Route Advertisement", "")
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  PACKET SIMULATION ──────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   7)  Send a Packet                                   " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  ACTIONS ────────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	printMenuOption(7, "Send a Packet", "")
+	printMenuOption(8, "Simulate BGP Route Hijack", lib.RED)
+	// printMenuOption(9, "Simulate BGP Blackhole", lib.YLW)
+	// I don'tt think this fits within the premise of what we're trying to demonstrate
+	// Function will remain
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  ATTACK SIMULATIONS ─────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.RED +
-		"   8)  Simulate BGP Route Hijack                       " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.YLW +
-		"   9)  Simulate BGP Blackhole                          " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  PKI / RPKI ─────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	printMenuOption(12, "RPKI / PKI Trust Store", lib.GRN)
+	printMenuOption(13, "Enable PKI for an AS", lib.GRN)
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  PKI / RPKI ───────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
-		"  12)  RPKI / PKI Trust Store                         " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
-		"  13)  Enable PKI for an AS                           " + lib.CYN + "|\n" + lib.RST)
-
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  SYSTEM ──────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"  15)  Restore Network to Normal State                 " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"  16)  Exit                                            " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  SYSTEM ─────────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	printMenuOption(15, "Restore Network to Normal State", "")
+	printMenuOption(16, "Exit", "")
 	fmt.Printf(lib.CYN +
-		"  +=============================================================+\n" + lib.RST)
+		"+=============================================================+\n" + lib.RST)
 	fmt.Printf(lib.BOLD + "Enter choice: " + lib.RST)
 }
 
@@ -436,6 +429,7 @@ func DoHijack() {
 }
 
 // DoBlackhole handles option 9: interactive BGP blackhole simulation.
+// Menu option is currently commented out.
 func DoBlackhole() {
 	util.Hdr("BGP BLACKHOLE")
 	fmt.Printf("  Active ASes:\n")
@@ -499,7 +493,7 @@ func Run() {
 		util.Clr()
 		if err != nil {
 			fmt.Printf(lib.RED +
-				"  Invalid input — please enter a number between 1 and 16.\n" + lib.RST)
+				"  Invalid input.\n" + lib.RST)
 			util.PauseKey()
 			continue
 		}
@@ -545,10 +539,10 @@ func Run() {
 			util.PauseKey()
 		case 15:
 			util.Restore()
-			fmt.Printf(lib.GRN + "\n  Network restored to default state.\n" + lib.RST)
+			fmt.Printf(lib.GRN + "\nNetwork restored to default state.\n" + lib.RST)
 			util.PauseKey()
 		case 16:
-			fmt.Printf(lib.CYN + "\n  Goodbye!  BGP Simulation terminated.\n\n" + lib.RST)
+			fmt.Printf(lib.CYN + "\n  Goodbye.\n\n" + lib.RST)
 			return
 		default:
 			fmt.Printf(lib.RED +
