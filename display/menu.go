@@ -164,34 +164,32 @@ func ShowRoutes() {
 		for _, prefixAsn := range lib.SystemDisplayOrder {
 			for _, prefix := range lib.Network[prefixAsn].Prefixes {
 				rt, ok := lib.Network[asn].RoutingTable[prefix.Representation]
-				if !ok {
-					continue
+				if ok && rt.Valid {
+					shown++
+					srcColor := lib.CYN
+					switch rt.Src {
+					case "LOCAL":
+						srcColor = lib.GRN
+					case "HIJACK":
+						srcColor = lib.RED
+					}
+					fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
+						"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
+						"%-5d"+lib.CYN+" |\n"+lib.RST,
+						rt.Prefix.Representation, util.PathToStr(rt.Path),
+						srcColor, rt.Src, lib.RST, rt.LocalPref)
 				}
-				if !rt.Valid {
-					if !rt.ROAInvalid {
+				for _, rejected := range lib.Network[asn].BGPTable[prefix.Representation] {
+					if rejected.Valid || !rejected.ROAInvalid {
 						continue
 					}
 					shown++
 					fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
-						"%-28s"+lib.CYN+" | "+lib.RED+"%-6s"+lib.CYN+" | "+lib.RST+
+						"%-28s"+lib.CYN+" | "+lib.MAG+"%-6s"+lib.CYN+" | "+lib.RST+
 						"%-5d"+lib.CYN+" |"+lib.RST+"\n",
-						rt.Prefix, util.PathToStr(rt.Path), "REJECT", rt.LocalPref)
-					continue
+						rejected.Prefix.Representation, util.PathToStr(rejected.Path),
+						"REJECT", rejected.LocalPref)
 				}
-
-				shown++
-				srcColor := lib.CYN
-				switch rt.Src {
-				case "LOCAL":
-					srcColor = lib.GRN
-				case "HIJACK":
-					srcColor = lib.RED
-				}
-				fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
-					"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
-					"%-5d"+lib.CYN+" |\n"+lib.RST,
-					rt.Prefix.Representation, util.PathToStr(rt.Path),
-					srcColor, rt.Src, lib.RST, rt.LocalPref)
 			}
 		}
 		if shown == 0 {

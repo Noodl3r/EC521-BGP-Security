@@ -64,7 +64,7 @@ func routePacketFromAS(currentASN int, packet *lib.Packet) int {
 	)
 
 	for _, route := range lib.Network[currentASN].RoutingTable {
-		if lib.AddressInPrefix(packet.DestinationAddress, route.Prefix) {
+		if route.Valid && lib.AddressInPrefix(packet.DestinationAddress, route.Prefix) {
 			bestRoute = route
 			break
 		}
@@ -211,6 +211,9 @@ func processAdvertisePacket(asn int, packet *lib.Packet) {
 	// Convert packet contents to path
 	for prefix, infoString := range packet.Contents {
 		splitStrings := strings.Split(infoString, ";")
+		if len(splitStrings) < 2 {
+			continue
+		}
 		pathStrings := strings.Split(splitStrings[0], ",")
 		path := []int{}
 		convertFail := false
@@ -253,23 +256,33 @@ func processAdvertisePacket(asn int, packet *lib.Packet) {
 			Valid: true, OriginAS: path[len(path)-1],
 			Src: "eBGP", IsNewRoute: true,
 		}
+		if len(splitStrings) > 2 && splitStrings[2] == "HIJACK" {
+			newRoute.Src = "HIJACK"
+		}
 
 		// Rule 3: PKI: Route Origin validation
 		if !ROAValidate(path[0], asn, &newRoute) {
 			continue
 		}
 
-		lib.Network[asn].BGPTable[prefix] = append(lib.Network[asn].BGPTable[prefix], newRoute)
-		entryCount := len(lib.Network[asn].BGPTable[prefix])
+		routes := append(lib.Network[asn].BGPTable[prefix], newRoute)
+		lib.Network[asn].BGPTable[prefix] = routes
 
-		// Check if the new route goes on the Routing Table for the asn AS
-		if oldRoute, ok := lib.Network[asn].RoutingTable[prefix]; ok {
-			if len(path) < len(oldRoute.Path) {
-				lib.Network[asn].RoutingTable[prefix] = &lib.Network[asn].BGPTable[prefix][entryCount-1]
+		bestIndex := -1
+		for i := range routes {
+			candidate := &routes[i]
+			if !candidate.Valid {
+				continue
 			}
-		} else {
-			// No entry currently in routing table, new route is best by default
-			lib.Network[asn].RoutingTable[prefix] = &lib.Network[asn].BGPTable[prefix][entryCount-1]
+			if bestIndex < 0 ||
+				len(candidate.Path) < len(routes[bestIndex].Path) ||
+				(len(candidate.Path) == len(routes[bestIndex].Path) &&
+					candidate.Src == "HIJACK" && routes[bestIndex].Src != "HIJACK") {
+				bestIndex = i
+			}
+		}
+		if bestIndex >= 0 {
+			lib.Network[asn].RoutingTable[prefix] = &routes[bestIndex]
 		}
 	}
 }

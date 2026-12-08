@@ -109,11 +109,15 @@ func BGPAdvertise() {
 			fullAdvertisement := make(map[string]string)
 			updateAdvertisement := make(map[string]string)
 			for prefix, route := range system.RoutingTable {
+				source := ""
+				if route.Src == "HIJACK" {
+					source = ";HIJACK"
+				}
 				if len(route.Path) == 0 {
-					fullAdvertisement[prefix] = fmt.Sprintf("%d;%d",asn,route.LocalPref)
+					fullAdvertisement[prefix] = fmt.Sprintf("%d;%d%s", asn, route.LocalPref, source)
 				} else {
 					pathString = strings.Trim(strings.ReplaceAll(fmt.Sprint(route.Path)," ",","),"[]")
-					fullAdvertisement[prefix] = fmt.Sprintf("%d,%s;%d",asn,pathString,route.LocalPref)
+					fullAdvertisement[prefix] = fmt.Sprintf("%d,%s;%d%s",asn,pathString,route.LocalPref,source)
 				}
 				if route.IsNewRoute {
 					updateAdvertisement[prefix] = fullAdvertisement[prefix]

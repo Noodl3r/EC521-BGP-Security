@@ -89,7 +89,31 @@ func revalidateRoutes() {
 					asn, prefix, route.OriginAS), 1)
 			}
 		}
+		rebuildRoutingTable(system)
 	}
+}
+
+func rebuildRoutingTable(system *lib.AutonomousSystem) {
+	routingTable := make(map[string]*lib.Route)
+	for prefix, routes := range system.BGPTable {
+		bestIndex := -1
+		for i := range routes {
+			candidate := &routes[i]
+			if !candidate.Valid {
+				continue
+			}
+			if bestIndex < 0 ||
+				len(candidate.Path) < len(routes[bestIndex].Path) ||
+				(len(candidate.Path) == len(routes[bestIndex].Path) &&
+					candidate.Src == "HIJACK" && routes[bestIndex].Src != "HIJACK") {
+				bestIndex = i
+			}
+		}
+		if bestIndex >= 0 {
+			routingTable[prefix] = &routes[bestIndex]
+		}
+	}
+	system.RoutingTable = routingTable
 }
 
 func recordRejectedRoute(targetASN int, route lib.Route) {
