@@ -279,7 +279,6 @@ func processAdvertisePacket(asn int, packet *lib.Packet) *lib.Packet {
 			continue
 		}
 
-		logStrings = append(logStrings, fmt.Sprintf("New BIP Entry: %s - - %s", prefix, PathToStr(path)))
 
 		routes := append(lib.Network[asn].BGPTable[prefix], newRoute)
 		lib.Network[asn].BGPTable[prefix] = routes
@@ -297,12 +296,17 @@ func processAdvertisePacket(asn int, packet *lib.Packet) *lib.Packet {
 				bestIndex = i
 			}
 		}
-		if bestIndex >= 0 {
+		if bestIndex == len(routes)-1 {
 			lib.Network[asn].RoutingTable[prefix] = &routes[bestIndex]
+			logStrings = append(logStrings, fmt.Sprintf("New Routing Table Entry: %s - - %s",
+			prefix, PathToStr(path)))
+		} else {
+			logStrings = append(logStrings, fmt.Sprintf("New RIB Table Entry: %s - - %s",
+			prefix, PathToStr(path)))
 		}
 	}
 	if len(logStrings) > 0 {
-		LogAdd(fmt.Sprintf("[ADVERTISE] New routes advertised to: AS%d --> AS%d %s",
+		LogAdd(fmt.Sprintf("[ADVERTISE] New routes advertised: AS%d --> AS%d %s",
 		packet.SourceASN, asn, strings.Join(logStrings, "\n                            ")),4)
 	}
 	return nil
