@@ -7,8 +7,8 @@ package display
 
 import (
 	"bgpsim/lib"
-	"bgpsim/util"
 	"bgpsim/pki"
+	"bgpsim/util"
 	"fmt"
 )
 
@@ -326,55 +326,52 @@ func ShowPkt(p *lib.Packet) {
 // ShowMenu renders the numbered option list to stdout.
 func ShowMenu() {
 	fmt.Printf(lib.BOLD + lib.CYN +
-		"\n  +=============================================================+\n" +
-		"  |              BGP SIMULATION  --  MAIN MENU                 |\n" +
-		"  +=============================================================+\n" + lib.RST)
+		"\n+=============================================================+\n" +
+		"|              BGP SIMULATION  --  MAIN MENU                  |\n" +
+		"+=============================================================+\n" + lib.RST)
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  VIEW ──────────────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   1)  Network Topology                                " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   2)  BGP Session Status                              " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   3)  BGP Routing Tables                              " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   4)  Event Log                                       " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  VIEW ───────────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"   1)  Network Topology                                      " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"   2)  BGP Session Status                                    " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"   3)  BGP Routing Tables                                    " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"   4)  Event Log                                             " + lib.CYN + "|\n" + lib.RST)
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  BGP OPERATIONS ────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   5)  Establish BGP Sessions                          " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   6)  Run BGP Route Advertisement                     " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  BGP OPERATIONS ─────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"   5)  Establish BGP Sessions                                " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"   6)  Run BGP Route Advertisement                           " + lib.CYN + "|\n" + lib.RST)
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  PACKET SIMULATION ──────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"   7)  Send a Packet                                   " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  ACTIONS ────────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"   7)  Send a Packet                                         " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.RED +
+		"   8)  Simulate BGP Route Hijack                             " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.YLW +
+		"   9)  Simulate BGP Blackhole                                " + lib.CYN + "|\n" + lib.RST)
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  ATTACK SIMULATIONS ─────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.RED +
-		"   8)  Simulate BGP Route Hijack                       " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.YLW +
-		"   9)  Simulate BGP Blackhole                          " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  PKI / RPKI ─────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.GRN +
+		"  12)  RPKI / PKI Trust Store                                " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.GRN +
+		"  13)  Enable PKI for an AS                                  " + lib.CYN + "|\n" + lib.RST)
 
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  PKI / RPKI ───────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
-		"  12)  RPKI / PKI Trust Store                         " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.GRN +
-		"  13)  Enable PKI for an AS                           " + lib.CYN + "|\n" + lib.RST)
-
-	fmt.Printf(lib.CYN + "  |" + lib.RST + lib.BOLD +
-		"  SYSTEM ──────────────────────────────────────────" + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"  15)  Restore Network to Normal State                 " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "  |" + lib.RST +
-		"  16)  Exit                                            " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
+		"  SYSTEM ─────────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"  15)  Restore Network to Normal State                       " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"  16)  Exit                                                  " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN +
-		"  +=============================================================+\n" + lib.RST)
+		"+=============================================================+\n" + lib.RST)
 	fmt.Printf(lib.BOLD + "Enter choice: " + lib.RST)
 }
 
@@ -405,7 +402,7 @@ func DoSend() {
 		}
 	}
 	fmt.Printf("\n  Enter destination IPv4 address (e.g. 192.168.2.0): ")
-	dst,err := lib.StringToIPAddress(util.ReadString())
+	dst, err := lib.StringToIPAddress(util.ReadString())
 	fmt.Println()
 	pkt := util.SendRouteTestPacket(src, dst)
 	ShowPkt(&pkt)
@@ -435,7 +432,7 @@ func DoHijack() {
 		}
 	}
 	fmt.Printf("  Enter victim prefix to hijack (e.g. 203.0.113.0/24): ")
-	pfx,err := lib.StringToIPAddress(util.ReadString())
+	pfx, err := lib.StringToIPAddress(util.ReadString())
 	util.SimHijack(atk, pfx)
 	fmt.Printf(lib.RED +
 		"\n  Hijack injected.  Use option 3 to inspect routing tables.\n" + lib.RST)

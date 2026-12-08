@@ -31,7 +31,7 @@ func ReadString() string {
 
 // PauseKey prints a prompt and blocks until the user presses Enter.
 func PauseKey() {
-	fmt.Print(lib.DIM + "\n  [Press ENTER to continue...]" + lib.RST)
+	fmt.Print(lib.DIM + "\n[Press ENTER to continue...]" + lib.RST)
 	stdinReader.ReadString('\n') //nolint:errcheck
 }
 
