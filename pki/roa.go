@@ -24,6 +24,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"time"
+	"bgpsim/lib"
 )
 
 // ROALifetime is how long a freshly created ROA remains valid.
@@ -55,32 +56,33 @@ func CreateROA(cert *Cert, prefix string, maxLen int) (*ROA, error) {
 	if cert.ASN <= 0 || uint64(cert.ASN) > uint64(^uint32(0)) {
 		return nil, fmt.Errorf("pki: invalid ASN %d", cert.ASN)
 	}
-	pfx, err := normalizePrefix(prefix)
+	prefixAddress, err := lib.StringToIPAddress(prefix)
 	if err != nil {
-		return nil, fmt.Errorf("pki: invalid ROA prefix: %w", err)
+		return nil, err
 	}
-	prefix = pfx.String()
+	/* TODO: Checks for IPv6, do we need these, or can we just use IPv4
 	maxBits := 128
 	if pfx.Addr().Is4() {
 		maxBits = 32
 	}
 	if maxLen < pfx.Bits() || maxLen > maxBits {
-		return nil, fmt.Errorf("pki: maxLength /%d is invalid for prefix %s", maxLen, prefix)
+		return nil, fmt.Errorf("pki: maxLength /%d is invalid for prefix %s", maxLen, prefixAddress.Representation)
 	}
+	*/
 	pub, ok := cert.X509.PublicKey.(*ecdsa.PublicKey)
 	if !ok || pub.X == nil || pub.Y == nil || cert.Key.X == nil || cert.Key.Y == nil ||
 		pub.X.Cmp(cert.Key.X) != 0 || pub.Y.Cmp(cert.Key.Y) != 0 {
 		return nil, fmt.Errorf("pki: private key does not match certificate")
 	}
 	exp := time.Now().Add(ROALifetime).UTC().Truncate(time.Second)
-	d := digest(cert.ASN, prefix, maxLen, exp)
+	d := digest(cert.ASN, prefixAddress.Representation, maxLen, exp)
 	sig, err := ecdsa.SignASN1(rand.Reader, cert.Key, d)
 	if err != nil {
 		return nil, err
 	}
 	return &ROA{
 		ASN:     cert.ASN,
-		Prefix:  prefix,
+		Prefix:  prefixAddress,
 		MaxLen:  maxLen,
 		Sig:     sig,
 		CertPem: cert.Pem,
@@ -100,11 +102,11 @@ func VerifyROA(roa *ROA, ca *x509.Certificate) error {
 	if roa.ASN <= 0 || uint64(roa.ASN) > uint64(^uint32(0)) {
 		return fmt.Errorf("invalid ROA ASN %d", roa.ASN)
 	}
-	pfx, err := normalizePrefix(roa.Prefix)
+	pfx, err := normalizePrefix(roa.Prefix.Representation)
 	if err != nil {
 		return fmt.Errorf("invalid ROA prefix: %w", err)
 	}
-	if pfx.String() != roa.Prefix {
+	if pfx.String() != roa.Prefix.Representation {
 		return fmt.Errorf("ROA prefix %q is not canonical; use %q", roa.Prefix, pfx.String())
 	}
 	maxBits := 128
@@ -153,7 +155,7 @@ func VerifyROA(roa *ROA, ca *x509.Certificate) error {
 	if !ok {
 		return fmt.Errorf("certificate public key is not ECDSA")
 	}
-	if !ecdsa.VerifyASN1(pub, digest(roa.ASN, roa.Prefix, roa.MaxLen, roa.Expires), roa.Sig) {
+	if !ecdsa.VerifyASN1(pub, digest(roa.ASN, roa.Prefix.Representation, roa.MaxLen, roa.Expires), roa.Sig) {
 		return fmt.Errorf("ROA signature verification failed")
 	}
 	return nil

@@ -43,7 +43,7 @@ func (s *Store) RouteOriginValidation(originAS int, prefix string) ValidationRes
 
 	covered := false
 	for _, roa := range s.roas {
-		roaPfx, err := normalizePrefix(roa.Prefix)
+		roaPfx, err := normalizePrefix(roa.Prefix.Representation)
 		if err != nil {
 			continue
 		}

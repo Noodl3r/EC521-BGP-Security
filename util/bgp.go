@@ -3,6 +3,7 @@ package util
 import (
 	"bgpsim/lib"
 	"fmt"
+	"strings"
 )
 
 // ── BGP Session Establishment ─────────────────────────────────────────────────
@@ -25,177 +26,122 @@ func BGPEstablish() {
 			if peer.State != lib.Idle {
 				continue
 			}
-			j := FindAS(peerASN)
-			if j < 0 {
-				continue
-			}
-			q := FindPeer(peerASN, sourceASN)
-			if q < 0 {
-				continue
-			}
-
-			// ── IDLE → CONNECT ────────────────────────────────────────────
-			peer.State = lib.Connect
-			lib.Network[peerASN].Peers[sourceASN].State = lib.Connect
-			LogAdd(fmt.Sprintf("[TCP] AS%d initiated TCP connection to AS%d",
-				sourceASN, peerASN), 0)
-
-			// ── CONNECT → OPENSENT ────────────────────────────────────────
-			peer.State = lib.OpenSent
-			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				sourceASN, peerASN, system.RID), 4)
-			peer.Sent++
-
-			lib.Network[peerASN].Peers[sourceASN].State = lib.OpenSent
-			LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
-				peerASN, sourceASN, system.RID), 4)
-			lib.Network[peerASN].Peers[sourceASN].Sent++
-			peer.Recv++
-
-			// ── OPENSENT → ESTABLISHED ────────────────────────────────────
-			peer.State = lib.Established
-			lib.Network[peerASN].Peers[sourceASN].State = lib.Established
-			peer.Sent++
-			peer.Recv++
-			lib.Network[peerASN].Peers[sourceASN].Sent++
-			lib.Network[peerASN].Peers[sourceASN].Recv++
-			LogAdd(fmt.Sprintf("[KEEPALIVE] AS%d <--> AS%d  ==> ESTABLISHED",
-				sourceASN, peerASN), 3)
+			establishPeer(sourceASN,peerASN)
 		}
 	}
 	LogAdd("=== All BGP sessions are now ESTABLISHED ===", 3)
 }
 
-// ── BGP Route Advertisement ───────────────────────────────────────────────────
+// Attempts to establish a BGP peer session between sourceASN and peerASN
+func establishPeer(sourceASN int, peerASN int) {
+	var packet lib.Packet
+	if(lib.Network[peerASN].Peers[sourceASN].State == lib.Idle ||
+	lib.Network[peerASN].Peers[sourceASN].State == lib.Idle) {
+		// Attempt TCP connection between ASNs
+		packet = CreatePacket(sourceASN, lib.Network[peerASN].RID, lib.TcpPacket)
+		packet.Contents["SYN"]="" // Set the SYN flag on packet
+		RoutePacketThroughNetwork(&packet)
 
-// BGPSend attempts to propagate a BGP UPDATE for src from AS[sourceASN] to AS[targetASN].
-//
-// Five rules are enforced:
-//  1. AS_PATH loop prevention — drop if ti's ASN is already in the path
-//  2. Session guard           — session must be ESTABLISHED
-//  3. AS_PATH prepend         — sender prepends its own ASN
-//  4. Route Origin Validation — reject UPDATEs failing RPKI ROA checks
-//  5. Best-path selection     — keep shorter paths and prefer hijacks on ties
-//
-// Returns true when the UPDATE was accepted (installed in ti's RIB).
-func BGPSend(sourceASN int, targetASN int, src lib.Route) bool {
-	prefix, err := normalizePrefix(src.Prefix)
-	if err != nil {
-		LogAdd(fmt.Sprintf("[UPDATE] Invalid prefix %q rejected", src.Prefix), 2)
-		return false
-	}
-	src.Prefix = prefix
-
-	// Rule 1: loop prevention
-	if InPath(src.Path, targetASN) {
-		return false
-	}
-	// Rule 2: session guard
-	fp := FindPeer(sourceASN, targetASN)
-	if fp < 0 || lib.Network[sourceASN].Peers[fp].State != lib.Established {
-		return false
-	}
-	newPathLen := len(src.Path) + 1
-	// Rule 3: build updated route with sender's ASN prepended
-	newPath := make([]int, newPathLen)
-	newPath[0] = sourceASN
-	copy(newPath[1:], src.Path)
-
-	srcLabel := "eBGP"
-	if !lib.Network[sourceASN].Peers[fp].EBGP {
-		srcLabel = "iBGP"
-	}
-	if src.Src == "HIJACK" {
-		srcLabel = "HIJACK"
-	}
-	updated := lib.Route{
-		Prefix: src.Prefix, Path: newPath,
-		NextHop: sourceASN, LocalPref: 100,
-		Valid: true, OriginAS: src.OriginAS, Src: srcLabel,
-	}
-
-	// Rule 4 (PKI): Route Origin Validation before RIB installation.
-	if !ROAValidate(sourceASN, targetASN, &updated) {
-		return false
-	}
-
-	// Rule 5: best-path check, after ROV so invalid updates are still recorded.
-	routeIndex := FindRoute(targetASN, src.Prefix)
-	if routeIndex >= 0 {
-		existing := lib.Network[targetASN].Routes[routeIndex]
-		if len(existing.Path) < newPathLen {
-			return false
+		// Check that the 3-way handshake completed correctly
+		if lib.Network[sourceASN].Peers[peerASN].State < lib.Connect_Established ||
+		lib.Network[peerASN].Peers[sourceASN].State < lib.Connect_Established {
+			// Connection failed, abort
+			lib.Network[sourceASN].Peers[peerASN].State = lib.Active
+			lib.Network[peerASN].Peers[sourceASN].State = lib.Active
+			LogAdd(fmt.Sprintf("[TCP] AS%d <--> AS%d  ==> FAILED TO ESTABLISH",
+			sourceASN, peerASN), 2)
+			return
 		}
-		if len(existing.Path) == newPathLen && existing.Src == "HIJACK" && src.Src != "HIJACK" {
-			// Don't let later equal-length legitimate updates erase an accepted hijack.
-			return false
-		}
+		LogAdd(fmt.Sprintf("[TCP] AS%d initiated TCP connection to AS%d",
+			sourceASN, peerASN), 0)
 	}
 
-	if routeIndex < 0 {
-		lib.Network[targetASN].Routes = append(lib.Network[targetASN].Routes, updated)
-	} else {
-		lib.Network[targetASN].Routes[routeIndex] = updated
+	// TCP connection established, send OPEN messages
+	lib.Network[sourceASN].Peers[peerASN].State = lib.OpenSent
+	packet = CreatePacket(sourceASN, lib.Network[peerASN].RID, lib.EstablishPacket)
+	packet.Contents["OPEN"] = ""
+	RoutePacketThroughNetwork(&packet)
+
+	// Confirm that opens were received
+	if lib.Network[sourceASN].Peers[peerASN].State < lib.OpenConfirm ||
+	lib.Network[peerASN].Peers[sourceASN].State < lib.OpenConfirm {
+		LogAdd(fmt.Sprintf("[OPEN] AS%d <--> AS%d  ==> FAILED TO ESTABLISH",
+		sourceASN, peerASN), 2)
+		return
 	}
 
-	lib.Network[sourceASN].Peers[fp].Sent++
-	if rp := FindPeer(targetASN, sourceASN); rp >= 0 {
-		lib.Network[targetASN].Peers[rp].Recv++
+	// Opens confirmed, send KEEPALIVE messages
+	packet = CreatePacket(sourceASN, lib.Network[peerASN].RID, lib.EstablishPacket)
+	packet.Contents["KEEPALIVE"] = ""
+	RoutePacketThroughNetwork(&packet)
+
+	// Confirm that keepalives were received and peers are fully established
+	if lib.Network[sourceASN].Peers[peerASN].State != lib.Established ||
+	lib.Network[peerASN].Peers[sourceASN].State != lib.Established {
+		LogAdd(fmt.Sprintf("[KEEPALIVE] AS%d <--> AS%d  ==> FAILED TO ESTABLISH",
+		sourceASN, peerASN), 2)
+		return
 	}
-	LogAdd(fmt.Sprintf("[UPDATE] AS%d --> AS%d  prefix:%-22s  path:[%s]",
-		sourceASN, targetASN,
-		src.Prefix, PathToStr(newPath)), 4)
-	return true
+
+	// Connection established
+	LogAdd(fmt.Sprintf("[KEEPALIVE] AS%d <--> AS%d  ==> ESTABLISHED",
+		sourceASN, peerASN), 3)
+	lib.Network[sourceASN].Peers[peerASN].IsFreshConnection = true
+	lib.Network[peerASN].Peers[sourceASN].IsFreshConnection = true
 }
 
+// ── BGP Route Advertisement ───────────────────────────────────────────────────
+
 // BGPAdvertise runs the full route-advertisement cycle until convergence.
-//
-//   - Phase 1    : each AS announces its LOCAL-origin prefixes to peers
-//   - Phases 2–5 : repeated passes propagate learned routes further
+// Repeated passes propagate routes to build a BGP routing table
 func BGPAdvertise() {
 	LogAdd("=== BGP Route Advertisement ===", 0)
 
-	for asn, system := range lib.Network {
-		if !system.Alive {
-			continue
-		}
-		snapshot := make([]lib.Route, len(system.Routes))
-		copy(snapshot, system.Routes)
-		for _, r := range snapshot {
-			if !r.Valid || r.Src != "LOCAL" {
+	// Repeated propagation passes
+	for pass := 0; pass < lib.BGPAdvertisementSteps; pass++ {
+		// Go through every active peer session and build packets from current information
+		packets := []lib.Packet{}
+		pathString := ""
+		for asn, system := range lib.Network {
+			if !system.Alive {
 				continue
+			}
+			fullAdvertisement := make(map[string]string)
+			updateAdvertisement := make(map[string]string)
+			for prefix, route := range system.RoutingTable {
+				if len(route.Path) == 0 {
+					fullAdvertisement[prefix] = fmt.Sprintf("%d;%d",asn,route.LocalPref)
+				} else {
+					pathString = strings.Trim(strings.ReplaceAll(fmt.Sprint(route.Path)," ",","),"[]")
+					fullAdvertisement[prefix] = fmt.Sprintf("%d,%s;%d",asn,pathString,route.LocalPref)
+				}
+				if route.IsNewRoute {
+					updateAdvertisement[prefix] = fullAdvertisement[prefix]
+					route.IsNewRoute = false
+				}
 			}
 			for peerASN, peer := range system.Peers {
 				if peer.State != lib.Established {
 					continue
 				}
-				if j := FindAS(peerASN); j >= 0 {
-					BGPSend(asn, j, r)
-				}
-			}
-		}
-	}
-
-	for pass := 0; pass < 5; pass++ {
-		for asn, system := range lib.Network {
-			if !system.Alive {
-				continue
-			}
-			snapshot := make([]lib.Route, len(system.Routes))
-			copy(snapshot, system.Routes)
-			for _, r := range snapshot {
-				if !r.Valid {
+				if !peer.IsFreshConnection && len(updateAdvertisement) == 0 {
+					// No update to send
 					continue
 				}
-				for peerASN, peer := range system.Peers {
-					if peer.State != lib.Established {
-						continue
-					}
-					if j := FindAS(peerASN); j >= 0 {
-						BGPSend(asn, j, r)
-					}
+				newPacket := CreatePacket(asn,lib.Network[peerASN].RID,lib.AdvertisePacket)
+				if peer.IsFreshConnection {
+					newPacket.Contents = fullAdvertisement
+					peer.IsFreshConnection = false
+				} else {
+					newPacket.Contents = updateAdvertisement
 				}
+				packets = append(packets, newPacket)
 			}
+		}
+
+		// Send all packets in order
+		for packetIndex := range packets {
+			RoutePacketThroughNetwork(&packets[packetIndex])
 		}
 	}
 	LogAdd("=== Network converged: all prefixes reachable ===", 3)

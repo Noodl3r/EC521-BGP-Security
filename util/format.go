@@ -39,7 +39,7 @@ func StateStr(s lib.BGPState) string {
 	switch s {
 	case lib.Idle:
 		return "IDLE       "
-	case lib.Connect:
+	case lib.Connect_SYNSent, lib.Connect_Established:
 		return "CONNECT    "
 	case lib.Active:
 		return "ACTIVE     "
@@ -59,7 +59,7 @@ func StateColor(s lib.BGPState) string {
 	switch s {
 	case lib.Idle:
 		return lib.RED
-	case lib.Connect, lib.Active:
+	case lib.Connect_SYNSent, lib.Connect_Established, lib.Active:
 		return lib.YLW
 	case lib.OpenSent, lib.OpenConfirm:
 		return lib.MAG
@@ -68,4 +68,21 @@ func StateColor(s lib.BGPState) string {
 	default:
 		return lib.WHT
 	}
+}
+
+// Returns a string corresponding to a packet type for logging
+func PacketStr(p lib.PacketType) string {
+	switch p {
+	case lib.PingPacket:
+		return "ping"
+	case lib.EstablishPacket:
+		return "BGP establish"
+	case lib.AdvertisePacket:
+		return "BGP advertisement"
+	case lib.TcpPacket:
+		return "tcp"
+	default:
+		return "n/a"
+	}
+
 }

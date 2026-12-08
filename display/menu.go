@@ -8,6 +8,7 @@ package display
 import (
 	"bgpsim/lib"
 	"bgpsim/util"
+	"bgpsim/pki"
 	"fmt"
 )
 
@@ -63,7 +64,7 @@ func ShowTopology() {
 
 		firstPfx := ""
 		if len(lib.Network[asn].Prefixes) > 0 {
-			firstPfx = lib.Network[asn].Prefixes[0]
+			firstPfx = lib.Network[asn].Prefixes[0].Representation
 		}
 
 		pkiCell := lib.DIM + "  --" + lib.RST
@@ -74,11 +75,11 @@ func ShowTopology() {
 			"%-18s"+lib.CYN+" | "+lib.RST+"%-10s"+lib.CYN+" | "+lib.RST+
 			"%-26s"+lib.CYN+" | "+lib.RST+"%s"+lib.CYN+" |\n"+lib.RST,
 			statusColor, asn, lib.RST,
-			lib.Network[asn].Name, lib.Network[asn].RID, firstPfx, pkiCell)
+			lib.Network[asn].Name, lib.Network[asn].RID.Representation, firstPfx, pkiCell)
 		for p := 1; p < len(lib.Network[asn].Prefixes); p++ {
 			fmt.Printf(lib.CYN+
 				"  |        |                    |            | "+lib.RST+
-				"%-26s"+lib.CYN+" |      |\n"+lib.RST, lib.Network[asn].Prefixes[p])
+				"%-26s"+lib.CYN+" |      |\n"+lib.RST, lib.Network[asn].Prefixes[p].Representation)
 		}
 		if !lib.Network[asn].Alive {
 			fmt.Printf(lib.CYN +
@@ -159,38 +160,43 @@ func ShowRoutes() {
 			" Source | LPref |\n" +
 			"  +---------------------+------------------------------+" +
 			"--------+-------+\n" + lib.RST)
-
 		shown := 0
-		for r := range lib.Network[asn].Routes {
-			rt := &lib.Network[asn].Routes[r]
-			if !rt.Valid {
-				if !rt.ROAInvalid {
+		for _, prefixAsn := range lib.SystemDisplayOrder {
+			for _, prefix := range lib.Network[prefixAsn].Prefixes {
+				rt, ok := lib.Network[asn].RoutingTable[prefix.Representation]
+				if !ok {
 					continue
 				}
+				if !rt.Valid {
+					if !rt.ROAInvalid {
+						continue
+					}
+					shown++
+					fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
+						"%-28s"+lib.CYN+" | "+lib.RED+"%-6s"+lib.CYN+" | "+lib.RST+
+						"%-5d"+lib.CYN+" |"+lib.RST+"\n",
+						rt.Prefix, util.PathToStr(rt.Path), "REJECT", rt.LocalPref)
+					continue
+				}
+
 				shown++
+				srcColor := lib.CYN
+				switch rt.Src {
+				case "LOCAL":
+					srcColor = lib.GRN
+				case "HIJACK":
+					srcColor = lib.RED
+				}
 				fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
-					"%-28s"+lib.CYN+" | "+lib.RED+"%-6s"+lib.CYN+" | "+lib.RST+
-					"%-5d"+lib.CYN+" |"+lib.RST+"\n",
-					rt.Prefix, util.PathToStr(rt.Path), "REJECT", rt.LocalPref)
-				continue
+					"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
+					"%-5d"+lib.CYN+" |\n"+lib.RST,
+					rt.Prefix.Representation, util.PathToStr(rt.Path),
+					srcColor, rt.Src, lib.RST, rt.LocalPref)
 			}
-			shown++
-			srcColor := lib.CYN
-			switch rt.Src {
-			case "LOCAL":
-				srcColor = lib.GRN
-			case "HIJACK":
-				srcColor = lib.RED
-			}
-			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
-				"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
-				"%-5d"+lib.CYN+" |\n"+lib.RST,
-				rt.Prefix, util.PathToStr(rt.Path),
-				srcColor, rt.Src, lib.RST, rt.LocalPref)
 		}
 		if shown == 0 {
 			fmt.Printf("  |  (no routes — run BGP advertisement first)" +
-				"                              |\n")
+				"                          |\n")
 		}
 		fmt.Printf(lib.CYN +
 			"  +---------------------+------------------------------+" +
@@ -234,13 +240,13 @@ func ShowLogs() {
 // and the published ROA repository.
 func ShowPKI() {
 	util.Hdr("RPKI / PKI TRUST STORE")
-	if lib.RPKI == nil {
+	if pki.RPKI == nil {
 		fmt.Printf(lib.DIM + "  RPKI is not enabled. Use option 13 to enroll an AS.\n" + lib.RST)
 		return
 	}
 
 	fmt.Printf(lib.BOLD + "  Trust Anchor:\n\n" + lib.RST)
-	fmt.Printf("    CA : "+lib.CYN+"%s"+lib.RST+"\n", lib.RPKI.CA.Subject.CommonName)
+	fmt.Printf("    CA : "+lib.CYN+"%s"+lib.RST+"\n", pki.RPKI.CA.Subject.CommonName)
 	fmt.Printf("    ROV enforcement: ")
 	if lib.ROVEnabled {
 		fmt.Printf(lib.GRN + "ON" + lib.RST + "\n\n")
@@ -269,11 +275,11 @@ func ShowPKI() {
 		"  +--------+---------------------+---------+-------------------+\n" +
 		"  |  ASN   | Prefix              | MaxLen  | Expires           |\n" +
 		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
-	for _, r := range lib.RPKI.ROAs() {
+	for _, r := range pki.RPKI.ROAs() {
 		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
 			"%-19s"+lib.CYN+" | "+lib.RST+"/%-6d"+lib.CYN+" | "+lib.RST+
 			"%-17s"+lib.CYN+" |\n"+lib.RST,
-			r.ASN, r.Prefix, r.MaxLen, r.Expires.Format("2006-01-02 15:04"))
+			r.ASN, r.Prefix.Representation, r.MaxLen, r.Expires.Format("2006-01-02 15:04"))
 	}
 	fmt.Printf(lib.CYN +
 		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
@@ -289,12 +295,12 @@ func ShowPKI() {
 func ShowPkt(p *lib.Packet) {
 	util.Hdr("PACKET ROUTING TRACE")
 	srcName := "?"
-	if si := util.FindAS(p.SrcASN); si >= 0 {
+	if si := util.FindAS(p.SourceASN); si >= 0 {
 		srcName = lib.Network[si].Name
 	}
 	fmt.Printf("  Source IP    : "+lib.YLW+"%s"+lib.RST+"  (AS%d – %s)\n",
-		p.Src, p.SrcASN, srcName)
-	fmt.Printf("  Destination  : "+lib.YLW+"%s\n"+lib.RST, p.Dst)
+		p.SourceAddress.Representation, p.SourceASN, srcName)
+	fmt.Printf("  Destination  : "+lib.YLW+"%s\n"+lib.RST, p.DestinationAddress.Representation)
 	fmt.Printf("\n  Path taken   : ")
 	for i, hop := range p.Hops {
 		fmt.Printf(lib.CYN+"AS%d"+lib.RST, hop)
@@ -381,7 +387,7 @@ func DoSend() {
 	for _, asn := range lib.SystemDisplayOrder {
 		if lib.Network[asn].Alive {
 			fmt.Printf("    AS%d  %-22s  Router-ID: %s\n",
-				asn, lib.Network[asn].Name, lib.Network[asn].RID)
+				asn, lib.Network[asn].Name, lib.Network[asn].RID.Representation)
 		}
 	}
 	fmt.Printf("\n  Enter source AS number: ")
@@ -394,14 +400,14 @@ func DoSend() {
 	for _, asn := range lib.SystemDisplayOrder {
 		if lib.Network[asn].Alive {
 			for _, pfx := range lib.Network[asn].Prefixes {
-				fmt.Printf("    [AS%d]  %s\n", asn, pfx)
+				fmt.Printf("    [AS%d]  %s\n", asn, pfx.Representation)
 			}
 		}
 	}
-	fmt.Printf("\n  Enter destination prefix (e.g. 192.168.2.0/24): ")
-	dst := util.ReadString()
+	fmt.Printf("\n  Enter destination IPv4 address (e.g. 192.168.2.0): ")
+	dst,err := lib.StringToIPAddress(util.ReadString())
 	fmt.Println()
-	pkt := util.SendPacket(src, dst)
+	pkt := util.SendRouteTestPacket(src, dst)
 	ShowPkt(&pkt)
 }
 
@@ -424,12 +430,12 @@ func DoHijack() {
 	for _, asn := range lib.SystemDisplayOrder {
 		if lib.Network[asn].Alive {
 			for _, pfx := range lib.Network[asn].Prefixes {
-				fmt.Printf("    [AS%d]  %s\n", asn, pfx)
+				fmt.Printf("    [AS%d]  %s\n", asn, pfx.Representation)
 			}
 		}
 	}
 	fmt.Printf("  Enter victim prefix to hijack (e.g. 203.0.113.0/24): ")
-	pfx := util.ReadString()
+	pfx,err := lib.StringToIPAddress(util.ReadString())
 	util.SimHijack(atk, pfx)
 	fmt.Printf(lib.RED +
 		"\n  Hijack injected.  Use option 3 to inspect routing tables.\n" + lib.RST)

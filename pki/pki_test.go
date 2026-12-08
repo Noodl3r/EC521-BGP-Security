@@ -6,6 +6,7 @@
 package pki
 
 import (
+	"bgpsim/util"
 	"strings"
 	"testing"
 )

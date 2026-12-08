@@ -7,7 +7,7 @@ import (
 
 // ── Attacks ───────────────────────────────────────────────────────────────────
 
-// SimHijack causes atkASN to falsely originate victimPfx and propagate the
+// SimHijack causes atkASN to falsely originate prefix and propagate the
 // fraudulent BGP UPDATE to all ESTABLISHED peers.
 //
 // The injected route carries an empty AS_PATH — making the attacker appear
@@ -16,12 +16,7 @@ import (
 // Mitigation (implemented): if the victim AS is PKI-enabled its ROAs are
 // published in the RPKI trust store, and ROAValidate() in BGPSend rejects
 // the fraudulent UPDATE at every receiving router.
-func SimHijack(atkASN int, victimPfx string) {
-	prefix, err := normalizePrefix(victimPfx)
-	if err != nil {
-		LogAdd(fmt.Sprintf("[HIJACK] Invalid victim prefix %q: %v", victimPfx, err), 2)
-		return
-	}
+func SimHijack(atkASN int, prefix lib.IPAddress) {
 	ai := FindAS(atkASN)
 	if ai < 0 {
 		LogAdd("[HIJACK] Attacker AS not found or offline", 2)
@@ -29,13 +24,13 @@ func SimHijack(atkASN int, victimPfx string) {
 	}
 	fake := lib.Route{
 		Prefix: prefix, Path: []int{}, NextHop: atkASN,
-		LocalPref: 100, Valid: true, OriginAS: atkASN, Src: "HIJACK",
+		LocalPref: 100, Valid: true, OriginAS: atkASN,
+		Src: "HIJACK", IsNewRoute: true,
 	}
-	if ri := FindRoute(ai, prefix); ri < 0 {
-		lib.Network[ai].Routes = append(lib.Network[ai].Routes, fake)
-	} else {
-		lib.Network[ai].Routes[ri] = fake
-	}
+
+	vRep := prefix.Representation
+	lib.Network[ai].BGPTable[vRep] = append(lib.Network[ai].BGPTable[vRep],fake)
+	lib.Network[ai].RoutingTable[vRep] = &lib.Network[ai].BGPTable[vRep][len(lib.Network[ai].BGPTable[vRep])-1]
 
 	for peerASN, peer := range lib.Network[ai].Peers {
 		if peer.State != lib.Established {
@@ -45,15 +40,8 @@ func SimHijack(atkASN int, victimPfx string) {
 		if j < 0 {
 			continue
 		}
-
-		if BGPSend(ai, j, fake) {
-			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s ACCEPTED by AS%d",
-				prefix, peerASN), 2)
-		} else {
-			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s REJECTED by AS%d — ROA INVALID",
-				prefix, peerASN), 3)
-		}
 	}
+
 	BGPAdvertise()
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
 }
@@ -82,8 +70,8 @@ func SimBlackhole(tgtASN int) {
 		if q >= 0 {
 			lib.Network[j].Peers[q].State = lib.Idle
 		}
-		for r := range lib.Network[j].Routes {
-			rt := &lib.Network[j].Routes[r]
+		for r := range lib.Network[j].RoutingTable {
+			rt := lib.Network[j].RoutingTable[r]
 			if rt.NextHop == tgtASN && rt.Valid {
 				LogAdd(fmt.Sprintf("[WITHDRAW] AS%d removing %-22s (was via AS%d)",
 					lib.Network[j].ASN, rt.Prefix, tgtASN), 1)
@@ -96,10 +84,10 @@ func SimBlackhole(tgtASN int) {
 		if i == ti {
 			continue
 		}
-		for r := range lib.Network[i].Routes {
+		for r := range lib.Network[i].RoutingTable {
 			for _, tgtPfx := range lib.Network[ti].Prefixes {
-				if lib.Network[i].Routes[r].Prefix == tgtPfx {
-					lib.Network[i].Routes[r].Valid = false
+				if lib.AddressInPrefix(tgtPfx,lib.Network[i].RoutingTable[r].Prefix) {
+					lib.Network[i].RoutingTable[r].Valid = false
 				}
 			}
 		}
