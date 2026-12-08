@@ -32,15 +32,7 @@ func SimHijack(atkASN int, prefix lib.IPAddress) {
 	lib.Network[ai].BGPTable[vRep] = append(lib.Network[ai].BGPTable[vRep],fake)
 	lib.Network[ai].RoutingTable[vRep] = &lib.Network[ai].BGPTable[vRep][len(lib.Network[ai].BGPTable[vRep])-1]
 
-	for peerASN, peer := range lib.Network[ai].Peers {
-		if peer.State != lib.Established {
-			continue
-		}
-		j := FindAS(peerASN)
-		if j < 0 {
-			continue
-		}
-	}
+	LogAdd(fmt.Sprintf("[HIJACK] AS%d is attempting to hijack prefix %s", ai, prefix.Representation), 2)
 
 	BGPAdvertise()
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)

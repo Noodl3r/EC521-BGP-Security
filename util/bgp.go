@@ -85,7 +85,7 @@ func establishPeer(sourceASN int, peerASN int) {
 
 	// Connection established
 	LogAdd(fmt.Sprintf("[KEEPALIVE] AS%d <--> AS%d  ==> ESTABLISHED",
-		sourceASN, peerASN), 3)
+		sourceASN, peerASN), 4)
 	lib.Network[sourceASN].Peers[peerASN].IsFreshConnection = true
 	lib.Network[peerASN].Peers[sourceASN].IsFreshConnection = true
 }

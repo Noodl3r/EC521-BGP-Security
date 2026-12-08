@@ -25,8 +25,8 @@ func CreatePacket(SourceASN int, dst lib.IPAddress, pt lib.PacketType) lib.Packe
 			Contents:           make(map[string]string),
 		}
 	}
-	LogAdd(fmt.Sprintf("[PKT] New packet  src:AS%d(%s)  dst:%s",
-		SourceASN, lib.Network[SourceASN].Name, dst.Representation), 0)
+	LogAdd(fmt.Sprintf("[PKT] New %s packet  src:AS%d(%s)  dst:%s",
+	PacketStr(pt), SourceASN, lib.Network[SourceASN].Name, dst.Representation), 0)
 	return lib.Packet{
 		SourceASN:          SourceASN,
 		SourceAddress:      lib.Network[SourceASN].RID,
@@ -126,7 +126,7 @@ func routePacketFromAS(currentASN int, packet *lib.Packet) int {
 
 // Modify AS state based on packet contents
 // Returns a boolean indicating that the packet has arrived to its destination
-func processPacketAtAS(asn int, packet *lib.Packet) bool {
+func processPacketAtAS(asn int, packet *lib.Packet) (*lib.Packet, bool) {
 	packetIsAtDestination := false
 	if packet.DestinationAddress.IntegerValue == lib.Network[asn].RID.IntegerValue {
 		// Packet is heading to the router for this AS
@@ -138,26 +138,38 @@ func processPacketAtAS(asn int, packet *lib.Packet) bool {
 				break
 			}
 		}
-		return packetIsAtDestination
+		if packetIsAtDestination {
+		// Packet has arrived at destination
+			LogAdd(fmt.Sprintf("[PKT] %s packet DELIVERED from %s to %s in %d hop(s): %s",
+				PacketStr(packet.Type), lib.Network[packet.SourceASN].Name,
+				lib.Network[asn].Name, len(packet.Hops)-1, PathToStr(packet.Hops)), 3)
+		}
+		return nil,packetIsAtDestination
 	}
 
+	// Packet has arrived at destination
+	LogAdd(fmt.Sprintf("[PKT] %s packet DELIVERED from %s to %s in %d hop(s): %s",
+		PacketStr(packet.Type), lib.Network[packet.SourceASN].Name,
+		lib.Network[asn].Name, len(packet.Hops)-1, PathToStr(packet.Hops)), 3)
+
 	// Packet is directed to BGP Router
+	var newPacket *lib.Packet = nil
 	switch packet.Type {
 	case lib.PingPacket:
 		// No response required from router
 
 	case lib.EstablishPacket:
-		processEstablishPacket(asn, packet)
+		newPacket = processEstablishPacket(asn, packet)
 	case lib.AdvertisePacket:
-		processAdvertisePacket(asn, packet)
+		newPacket = processAdvertisePacket(asn, packet)
 	case lib.TcpPacket:
-		processTcpPacket(asn, packet)
+		newPacket = processTcpPacket(asn, packet)
 	}
-	return true
+	return newPacket,true
 }
 
 // Establish the peering session between source and destination ASes with OPEN and KEEPALIVE packets
-func processEstablishPacket(asn int, packet *lib.Packet) {
+func processEstablishPacket(asn int, packet *lib.Packet) *lib.Packet {
 	if _, ok := packet.Contents["OPEN"]; ok {
 		LogAdd(fmt.Sprintf("[OPEN] AS%d --> AS%d  Router-ID:%s  HoldTime:180s",
 			packet.SourceASN, asn, lib.Network[asn].RID.Representation), 4)
@@ -165,13 +177,13 @@ func processEstablishPacket(asn int, packet *lib.Packet) {
 	switch lib.Network[asn].Peers[packet.SourceASN].State {
 	case lib.Idle, lib.Active, lib.Connect_SYNSent:
 		// TCP connection not yet active
-		return
+		return nil
 	case lib.Connect_Established:
 		if _, ok := packet.Contents["OPEN"]; ok {
 			lib.Network[asn].Peers[packet.SourceASN].State = lib.OpenConfirm
 			openPacket := CreatePacket(asn, packet.SourceAddress, lib.EstablishPacket)
 			openPacket.Contents["OPEN"] = ""
-			RoutePacketThroughNetwork(&openPacket)
+			return &openPacket
 		}
 	case lib.OpenSent:
 		if _, ok := packet.Contents["OPEN"]; ok {
@@ -182,12 +194,12 @@ func processEstablishPacket(asn int, packet *lib.Packet) {
 			lib.Network[asn].Peers[packet.SourceASN].State = lib.Established
 			keepalivePacket := CreatePacket(asn, packet.SourceAddress, lib.EstablishPacket)
 			keepalivePacket.Contents["KEEPALIVE"] = ""
-			RoutePacketThroughNetwork(&keepalivePacket)
+			return &keepalivePacket
 		} else if _, ok := packet.Contents["OPEN"]; ok {
 			openPacket := CreatePacket(asn, packet.SourceAddress, lib.EstablishPacket)
 			openPacket.Contents["OPEN"] = ""
 			openPacket.Contents["KEEPALIVE"] = ""
-			RoutePacketThroughNetwork(&openPacket)
+			return &openPacket
 		}
 	case lib.Established:
 		if _, ok := packet.Contents["KEEPALIVE"]; ok {
@@ -196,9 +208,10 @@ func processEstablishPacket(asn int, packet *lib.Packet) {
 			openPacket := CreatePacket(asn, packet.SourceAddress, lib.EstablishPacket)
 			openPacket.Contents["OPEN"] = ""
 			openPacket.Contents["KEEPALIVE"] = ""
-			RoutePacketThroughNetwork(&openPacket)
+			return &openPacket
 		}
 	}
+	return nil
 }
 
 // Put new routing information into the BGP RIB Table for asn
@@ -207,8 +220,9 @@ func processEstablishPacket(asn int, packet *lib.Packet) {
 //  2. Session guard           — session must be ESTABLISHED
 //  3. Route Origin Validation — reject UPDATEs failing RPKI ROA checks
 //  4. Best-path selection     — check if new path should replace existing on routing table
-func processAdvertisePacket(asn int, packet *lib.Packet) {
+func processAdvertisePacket(asn int, packet *lib.Packet) *lib.Packet {
 	// Convert packet contents to path
+	logStrings := []string{""}
 	for prefix, infoString := range packet.Contents {
 		splitStrings := strings.Split(infoString, ";")
 		if len(splitStrings) < 2 {
@@ -265,6 +279,8 @@ func processAdvertisePacket(asn int, packet *lib.Packet) {
 			continue
 		}
 
+		logStrings = append(logStrings, fmt.Sprintf("New BIP Entry: %s - - %s", prefix, PathToStr(path)))
+
 		routes := append(lib.Network[asn].BGPTable[prefix], newRoute)
 		lib.Network[asn].BGPTable[prefix] = routes
 
@@ -285,10 +301,15 @@ func processAdvertisePacket(asn int, packet *lib.Packet) {
 			lib.Network[asn].RoutingTable[prefix] = &routes[bestIndex]
 		}
 	}
+	if len(logStrings) > 0 {
+		LogAdd(fmt.Sprintf("[ADVERTISE] New routes advertised to: AS%d --> AS%d %s",
+		packet.SourceASN, asn, strings.Join(logStrings, "\n                            ")),4)
+	}
+	return nil
 }
 
 // Advance TCP connection state, if necessary
-func processTcpPacket(asn int, packet *lib.Packet) {
+func processTcpPacket(asn int, packet *lib.Packet) *lib.Packet {
 	switch lib.Network[asn].Peers[packet.SourceASN].State {
 	case lib.Idle:
 		if _, ok := packet.Contents["SYN"]; ok {
@@ -296,7 +317,7 @@ func processTcpPacket(asn int, packet *lib.Packet) {
 			synackPacket := CreatePacket(asn, packet.SourceAddress, lib.TcpPacket)
 			synackPacket.Contents["SYN"] = ""
 			synackPacket.Contents["ACK"] = ""
-			RoutePacketThroughNetwork(&synackPacket)
+			return &synackPacket
 		}
 	case lib.Active:
 		fallthrough
@@ -309,9 +330,10 @@ func processTcpPacket(asn int, packet *lib.Packet) {
 		if _, ok := packet.Contents["SYN"]; ok {
 			ackPacket := CreatePacket(asn, packet.SourceAddress, lib.TcpPacket)
 			ackPacket.Contents["ACK"] = ""
-			RoutePacketThroughNetwork(&ackPacket)
+			return &ackPacket
 		}
 	}
+	return nil
 }
 
 // Sends the packet through the network, processing it at each AS along its route
@@ -324,17 +346,15 @@ func RoutePacketThroughNetwork(packet *lib.Packet) {
 				packet.Dropped = true
 				packet.Reason = "Unkown Reason"
 			}
-			LogAdd(fmt.Sprintf("[PKT] Dropped: %s", packet.Reason), 2)
-			return
+			break
 		}
 		if packet.Dropped {
-			LogAdd(fmt.Sprintf("[PKT] Dropped: %s", packet.Reason), 2)
-			return
+			break
 		}
-		if processPacketAtAS(nextASN, packet) {
-			// Packet has arrived at destination
-			LogAdd(fmt.Sprintf("[PKT] DELIVERED to AS%d (%s) in %d hop(s)",
-				currentASN, lib.Network[currentASN].Name, len(packet.Hops)-1), 3)
+		if followPacket, ok := processPacketAtAS(nextASN, packet); ok {
+			if followPacket != nil {
+				RoutePacketThroughNetwork(followPacket)
+			}
 			return
 		}
 
@@ -343,8 +363,11 @@ func RoutePacketThroughNetwork(packet *lib.Packet) {
 		currentASN = nextASN
 	}
 
-	packet.Dropped = true
-	packet.Reason = "TTL exceeded (too many hops)"
-	LogAdd("[PKT] DROPPED: TTL exceeded", 2)
+	if !packet.Dropped {
+		packet.Dropped = true
+		packet.Reason = "TTL exceeded (too many hops)"
+	}
+	LogAdd(fmt.Sprintf("[PKT] %s packet dropped: %s: %s",PacketStr(packet.Type),
+	packet.Reason,PathToStr(packet.Hops)),2)
 	return
 }
