@@ -21,8 +21,9 @@ type BGPState int
 
 const (
 	Idle        BGPState = iota // No active connection attempt
-	Connect                     // TCP connection being initiated
 	Active                      // Retrying TCP connection
+	Connect_SYNSent             // TCP connection being initiated - TCP in SYNSent state
+	Connect_Established         // TCP connection is established, but OPEN message has not been sent
 	OpenSent                    // BGP OPEN message sent
 	OpenConfirm                 // OPEN received, awaiting KEEPALIVE
 	Established                 // Session up — routes may be exchanged
@@ -39,6 +40,7 @@ type Route struct {
 	Valid     bool      // false = withdrawn / inactive
 	OriginAS  int       // ASN that first originated this prefix
 	Src       string    // "LOCAL" | "eBGP" | "iBGP" | "HIJACK"
+	IsNewRoute  bool      // Is this a new route that needs to be propagated to neighbors
 }
 
 // Peer describes one BGP peering session configured on an AS.
@@ -48,24 +50,36 @@ type Peer struct {
 	EBGP  bool     // true = eBGP session, false = iBGP
 	Sent  int      // BGP messages sent to this peer
 	Recv  int      // BGP messages received from this peer
+	IsFreshConnection bool // Indicates that this peer has not completed an initial session exchange
 }
 
 // AutonomousSystem models a single BGP-speaking network.
 type AutonomousSystem struct {
-	ASN      int       // globally unique AS Number
-	Name     string    // human-readable label e.g. "AS1-TierOne-ISP"
-	RID      IPAddress // BGP Router-ID (dotted-IPv4 format)
-	Prefixes []IPAddress     // IP prefixes legitimately owned by this AS
-	Peers    map[int]*Peer   // all configured BGP peering sessions
-	Routes   []Route   // BGP Routing Information Base (RIB)
-	Alive    bool      // false = offline / blackholed
-	Desc     string    // short human-readable description
+	ASN      int           // globally unique AS Number
+	Name     string        // human-readable label e.g. "AS1-TierOne-ISP"
+	RID      IPAddress     // BGP Router-ID (dotted-IPv4 format)
+	Prefixes []IPAddress   // IP prefixes legitimately owned by this AS
+	Peers          map[int]*Peer      // all configured BGP peering sessions
+	RoutingTable   map[string]*Route  // IP Routing Table, containing only the best routes to each prefix
+	BGPTable       map[string][]Route // BGP Routing Information Base (RIB) - includes all possible routes
+	Alive    bool          // false = offline / blackholed
+	Desc     string        // short human-readable description
 
 	// ── PKI / RPKI state ─────────────────────────────────────────────
 	PKIEnabled bool               // true = this AS holds a certificate and signs ROAs
 	ROACache   map[string]bool    // prefix -> ROA verdict seen at install time
 	KeyFP      string             // short certificate fingerprint for display
 }
+
+// Packet types representing functions of the packet
+type PacketType int
+
+const (
+	PingPacket PacketType = iota // Used for verify the route a packet travels to an ASN
+	EstablishPacket              // Used for establishing a BGP peering session
+	AdvertisePacket              // Used for sending BGP Routing information
+	TcpPacket                    // Used for establishing and maintaining a tcp connection (SYN, ACK, etc)
+)
 
 // Packet models a data packet being traced hop-by-hop through the network.
 type Packet struct {
@@ -76,6 +90,8 @@ type Packet struct {
 	Hops    []int     // ordered AS numbers visited during forwarding
 	Dropped bool      // true = packet was discarded before delivery
 	Reason  string    // human-readable drop reason (when Dropped = true)
+	Type    PacketType // Represents how the receiving AS should interpret the packet
+	Contents map[string]string // Contents of the packet, including flags set and routes advertised
 }
 
 // LogEntry is one timestamped line in the simulation event log.
@@ -86,7 +102,6 @@ type LogEntry struct {
 }
 
 // ── IP Address Handling ───────────────────────────────────────────────────────
-
 // IP address with layout: Octets[0].Octets[1].Octets[2].Octets[3]/PrefixLength
 type IPAddress struct {
 	Octets [4]int         // 4 element array with each index representing an octet with

@@ -26,11 +26,10 @@ func SimHijack(atkASN int, victimPfx lib.IPAddress) {
 		Prefix: victimPfx, Path: []int{}, NextHop: atkASN,
 		LocalPref: 100, Valid: true, OriginAS: atkASN, Src: "HIJACK",
 	}
-	if ri := FindRoute(ai, victimPfx); ri < 0 {
-		lib.Network[ai].Routes = append(lib.Network[ai].Routes, fake)
-	} else {
-		lib.Network[ai].Routes[ri] = fake
-	}
+
+	vRep := victimPfx.Representation
+	lib.Network[ai].BGPTable[vRep] = append(lib.Network[ai].BGPTable[vRep],fake)
+	lib.Network[ai].RoutingTable[vRep] = &lib.Network[ai].BGPTable[vRep][len(lib.Network[ai].BGPTable[vRep])-1]
 
 	for peerASN, peer := range lib.Network[ai].Peers {
 		if peer.State != lib.Established {
@@ -40,14 +39,7 @@ func SimHijack(atkASN int, victimPfx lib.IPAddress) {
 		if j < 0 {
 			continue
 		}
-
-		if BGPSend(ai, j, fake) {
-			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s ACCEPTED by AS%d — no ROA enforcement",
-				victimPfx, peerASN), 2)
-		} else {
-			LogAdd(fmt.Sprintf("[HIJACK] Fake UPDATE for %-22s REJECTED by AS%d — ROA INVALID",
-				victimPfx, peerASN), 3)
-		}
+		BGPAdvertise()
 	}
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
 }
@@ -76,8 +68,8 @@ func SimBlackhole(tgtASN int) {
 		if q >= 0 {
 			lib.Network[j].Peers[q].State = lib.Idle
 		}
-		for r := range lib.Network[j].Routes {
-			rt := &lib.Network[j].Routes[r]
+		for r := range lib.Network[j].RoutingTable {
+			rt := lib.Network[j].RoutingTable[r]
 			if rt.NextHop == tgtASN && rt.Valid {
 				LogAdd(fmt.Sprintf("[WITHDRAW] AS%d removing %-22s (was via AS%d)",
 					lib.Network[j].ASN, rt.Prefix, tgtASN), 1)
@@ -90,10 +82,10 @@ func SimBlackhole(tgtASN int) {
 		if i == ti {
 			continue
 		}
-		for r := range lib.Network[i].Routes {
+		for r := range lib.Network[i].RoutingTable {
 			for _, tgtPfx := range lib.Network[ti].Prefixes {
-				if lib.AddressInPrefix(tgtPfx,lib.Network[i].Routes[r].Prefix) {
-					lib.Network[i].Routes[r].Valid = false
+				if lib.AddressInPrefix(tgtPfx,lib.Network[i].RoutingTable[r].Prefix) {
+					lib.Network[i].RoutingTable[r].Valid = false
 				}
 			}
 		}

@@ -160,34 +160,35 @@ func ShowRoutes() {
 			" Source | LPref |\n" +
 			"  +---------------------+------------------------------+" +
 			"--------+-------+\n" + lib.RST)
-
 		shown := 0
-		for r := range lib.Network[asn].Routes {
-			rt := &lib.Network[asn].Routes[r]
-			if !rt.Valid {
-				continue
+		for _, prefixAsn := range lib.SystemDisplayOrder {
+			for _, prefix := range lib.Network[prefixAsn].Prefixes {
+				rt, ok := lib.Network[asn].RoutingTable[prefix.Representation]
+				if !ok || !rt.Valid {
+					continue
+				}
+				shown++
+				srcColor := lib.CYN
+				switch rt.Src {
+				case "LOCAL":
+					srcColor = lib.GRN
+				case "HIJACK":
+					srcColor = lib.RED
+				}
+				mark := ""
+				if lib.Network[asn].ROACache[rt.Prefix.Representation] {
+					mark = lib.MAG + " ROA-INVALID" + lib.RST
+				}
+				fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
+					"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
+					"%-5d"+lib.CYN+" |"+lib.RST+"%s\n",
+					rt.Prefix.Representation, util.PathToStr(rt.Path),
+					srcColor, rt.Src, lib.RST, rt.LocalPref, mark)
 			}
-			shown++
-			srcColor := lib.CYN
-			switch rt.Src {
-			case "LOCAL":
-				srcColor = lib.GRN
-			case "HIJACK":
-				srcColor = lib.RED
-			}
-			mark := ""
-			if lib.Network[asn].ROACache[rt.Prefix.Representation] {
-				mark = lib.MAG + " ROA-INVALID" + lib.RST
-			}
-			fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
-				"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
-				"%-5d"+lib.CYN+" |"+lib.RST+"%s\n",
-				rt.Prefix.Representation, util.PathToStr(rt.Path),
-				srcColor, rt.Src, lib.RST, rt.LocalPref, mark)
 		}
 		if shown == 0 {
 			fmt.Printf("  |  (no routes — run BGP advertisement first)" +
-				"                              |\n")
+				"                          |\n")
 		}
 		fmt.Printf(lib.CYN +
 			"  +---------------------+------------------------------+" +

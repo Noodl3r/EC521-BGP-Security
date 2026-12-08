@@ -26,16 +26,13 @@ func FindPeer(sourceASN int, peerASN int) int {
 	return -1
 }
 
-// FindRoute returns the index of the first valid route matching prefix pfx in
-// Network[ai].Routes.  Returns -1 if no valid route is found.
-func FindRoute(asn int, searchAddress lib.IPAddress) int {
-	for routeIndex := range lib.Network[asn].Routes {
-		if lib.AddressInPrefix(searchAddress, lib.Network[asn].Routes[routeIndex].Prefix) &&
-			lib.Network[asn].Routes[routeIndex].Valid {
-			return routeIndex
-		}
+// FindRoute returns the best route from an asn to an address
+// returns nil if no route exists
+func FindRoute(asn int, searchAddress lib.IPAddress) *lib.Route {
+	if r, ok := lib.Network[asn].RoutingTable[searchAddress.Representation]; ok {
+		return r
 	}
-	return -1
+	return nil
 }
 
 // InPath returns true if asn appears anywhere in the path slice.
@@ -74,8 +71,10 @@ func AddAutonomousSystem(asn int, name string, description string, rid string, p
 	lib.Network[asn] = &lib.AutonomousSystem{
 		ASN: asn, Name: name, Desc: description, RID: ridAddress,
 		Alive: true, Prefixes: prefixAddresses, Peers: make(map[int]*lib.Peer),
+		RoutingTable: make(map[string]*lib.Route), BGPTable: make(map[string][]lib.Route),
 	}
-	for prefixIndex := range prefixes {
+	lib.RIDLookup[rid] = asn
+	for prefixIndex := range prefixAddresses {
 		AddLocalRoute(asn, prefixAddresses[prefixIndex])
 	}
 	lib.SystemDisplayOrder = append(lib.SystemDisplayOrder, asn)
@@ -84,7 +83,7 @@ func AddAutonomousSystem(asn int, name string, description string, rid string, p
 // AddLocalRoute installs a LOCAL-origin route into Network[ai]'s RIB.
 // A LOCAL route has an empty AS_PATH; the AS itself is the origin.
 func AddLocalRoute(asn int, prefix lib.IPAddress) {
-	lib.Network[asn].Routes = append(lib.Network[asn].Routes, lib.Route{
+	lib.Network[asn].BGPTable[prefix.Representation] = append(lib.Network[asn].BGPTable[prefix.Representation], lib.Route{
 		Prefix:    prefix,
 		Path:      []int{},
 		NextHop:   asn,
@@ -92,7 +91,9 @@ func AddLocalRoute(asn int, prefix lib.IPAddress) {
 		Valid:     true,
 		OriginAS:  asn,
 		Src:       "LOCAL",
+		IsNewRoute:  true,
 	})
+	lib.Network[asn].RoutingTable[prefix.Representation] = &lib.Network[asn].BGPTable[prefix.Representation][len(lib.Network[asn].BGPTable[prefix.Representation])-1]
 }
 
 // ── Network Init ──────────────────────────────────────────────────────────────
@@ -107,6 +108,7 @@ func AddLocalRoute(asn int, prefix lib.IPAddress) {
 //   - AS6 <-> AS7
 func InitSim() {
 	lib.Network = make(map[int]*lib.AutonomousSystem)
+	lib.RIDLookup = make(map[string]int)
 	lib.SystemDisplayOrder = nil
 	lib.EventLog = nil
 	lib.Tick = 0
