@@ -24,7 +24,8 @@ func SimHijack(atkASN int, prefix lib.IPAddress) {
 	}
 	fake := lib.Route{
 		Prefix: prefix, Path: []int{}, NextHop: atkASN,
-		LocalPref: 100, Valid: true, OriginAS: atkASN, Src: "HIJACK",
+		LocalPref: 100, Valid: true, OriginAS: atkASN,
+		Src: "HIJACK", IsNewRoute: true,
 	}
 
 	vRep := prefix.Representation

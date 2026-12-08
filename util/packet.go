@@ -306,11 +306,15 @@ func RoutePacketThroughNetwork(packet *lib.Packet) {
 	currentASN := packet.SourceASN
 	for packet.TTL > 0 {
 		nextASN := routePacketFromAS(currentASN,packet)
-		if(nextASN < 0) {
-			if(!packet.Dropped){
+		if nextASN < 0 {
+			if !packet.Dropped {
 				packet.Dropped = true
 				packet.Reason = "Unkown Reason"
 			}
+			LogAdd(fmt.Sprintf("[PKT] Dropped: %s",packet.Reason), 2)
+			return
+		}
+		if packet.Dropped {
 			LogAdd(fmt.Sprintf("[PKT] Dropped: %s",packet.Reason), 2)
 			return
 		}

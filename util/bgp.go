@@ -124,14 +124,15 @@ func BGPAdvertise() {
 				if peer.State != lib.Established {
 					continue
 				}
+				if !peer.IsFreshConnection && len(updateAdvertisement) == 0 {
+					// No update to send
+					continue
+				}
 				newPacket := CreatePacket(asn,lib.Network[peerASN].RID,lib.AdvertisePacket)
 				if peer.IsFreshConnection {
 					newPacket.Contents = fullAdvertisement
 					peer.IsFreshConnection = false
 				} else {
-					if len(updateAdvertisement) == 0 {
-						continue
-					}
 					newPacket.Contents = updateAdvertisement
 				}
 				packets = append(packets, newPacket)
