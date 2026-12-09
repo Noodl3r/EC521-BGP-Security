@@ -75,9 +75,9 @@ func EnablePKI(asn int) bool {
 
 func revalidateRoutes() {
 	for asn, system := range lib.Network {
-		for prefix := range system.BGPTable {
-			for i := range system.BGPTable[prefix] {
-				route := &system.BGPTable[prefix][i]
+		for prefix := range system.RIBTable {
+			for i := range system.RIBTable[prefix] {
+				route := &system.RIBTable[prefix][i]
 				if !route.Valid || route.Src == "LOCAL" ||
 					pki.RPKI.RouteOriginValidation(route.OriginAS, prefix) != pki.Invalid {
 					continue
@@ -95,7 +95,7 @@ func revalidateRoutes() {
 
 func rebuildRoutingTable(system *lib.AutonomousSystem) {
 	routingTable := make(map[string]*lib.Route)
-	for prefix, routes := range system.BGPTable {
+	for prefix, routes := range system.RIBTable {
 		bestIndex := -1
 		for i := range routes {
 			candidate := &routes[i]
@@ -124,9 +124,9 @@ func recordRejectedRoute(targetASN int, route lib.Route) {
 	route.Valid = false
 	route.ROAInvalid = true
 	route.Path = append([]int(nil), route.Path...)
-	for prefix := range target.BGPTable {
-		for i := range target.BGPTable[prefix] {
-			existing := &target.BGPTable[prefix][i]
+	for prefix := range target.RIBTable {
+		for i := range target.RIBTable[prefix] {
+			existing := &target.RIBTable[prefix][i]
 			if !existing.Valid && existing.ROAInvalid &&
 				existing.Prefix.Representation == route.Prefix.Representation && existing.OriginAS == route.OriginAS {
 				*existing = route
@@ -134,7 +134,7 @@ func recordRejectedRoute(targetASN int, route lib.Route) {
 			}
 		}
 	}
-	target.BGPTable[route.Prefix.Representation] = append(target.BGPTable[route.Prefix.Representation], route)
+	target.RIBTable[route.Prefix.Representation] = append(target.RIBTable[route.Prefix.Representation], route)
 }
 
 // ROAValidate runs Route Origin Validation (RFC 6811) for an incoming

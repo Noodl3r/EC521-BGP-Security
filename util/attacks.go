@@ -29,8 +29,8 @@ func SimHijack(atkASN int, prefix lib.IPAddress) {
 	}
 
 	vRep := prefix.Representation
-	lib.Network[ai].BGPTable[vRep] = append(lib.Network[ai].BGPTable[vRep],fake)
-	lib.Network[ai].RoutingTable[vRep] = &lib.Network[ai].BGPTable[vRep][len(lib.Network[ai].BGPTable[vRep])-1]
+	lib.Network[ai].RIBTable[vRep] = append(lib.Network[ai].RIBTable[vRep],fake)
+	lib.Network[ai].RoutingTable[vRep] = &lib.Network[ai].RIBTable[vRep][len(lib.Network[ai].RIBTable[vRep])-1]
 
 	LogAdd(fmt.Sprintf("[HIJACK] AS%d is attempting to hijack prefix %s", ai, prefix.Representation), 2)
 
@@ -66,7 +66,7 @@ func SimBlackhole(tgtASN int) {
 			rt := lib.Network[j].RoutingTable[r]
 			if rt.NextHop == tgtASN && rt.Valid {
 				LogAdd(fmt.Sprintf("[WITHDRAW] AS%d removing %-22s (was via AS%d)",
-					lib.Network[j].ASN, rt.Prefix, tgtASN), 1)
+					lib.Network[j].ASN, rt.Prefix.Representation, tgtASN), 1)
 				rt.Valid = false
 			}
 		}

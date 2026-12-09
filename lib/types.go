@@ -62,7 +62,7 @@ type AutonomousSystem struct {
 	Prefixes []IPAddress              // IP prefixes legitimately owned by this AS
 	Peers          map[int]*Peer      // all configured BGP peering sessions
 	RoutingTable   map[string]*Route  // IP Routing Table, containing only the best routes to each prefix
-	BGPTable       map[string][]Route // BGP Routing Information Base (RIB) - includes all possible routes
+	RIBTable       map[string][]Route // BGP Routing Information Base (RIB) - includes all possible routes
 	Alive    bool          // false = offline / blackholed
 	Desc     string        // short human-readable description
 
@@ -124,7 +124,6 @@ func StringToIPAddress(addressString string) (IPAddress, error) {
 			address.PrefixLength = 32
 	}
 	if err != nil {
-		fmt.Printf(RED + "  Sscanf in StringToIPAddress failed with error: %v.\n" + RST, err)
 		return address, err
 	}
 	address.IntegerValue = 256*(256*(256*address.Octets[0]+address.Octets[1])+address.Octets[2])+address.Octets[3]
