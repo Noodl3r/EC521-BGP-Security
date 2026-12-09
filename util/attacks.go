@@ -66,7 +66,7 @@ func SimBlackhole(tgtASN int) {
 			rt := lib.Network[j].RoutingTable[r]
 			if rt.NextHop == tgtASN && rt.Valid {
 				LogAdd(fmt.Sprintf("[WITHDRAW] AS%d removing %-22s (was via AS%d)",
-					lib.Network[j].ASN, rt.Prefix, tgtASN), 1)
+					lib.Network[j].ASN, rt.Prefix.Representation, tgtASN), 1)
 				rt.Valid = false
 			}
 		}

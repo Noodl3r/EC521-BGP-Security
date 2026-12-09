@@ -124,7 +124,6 @@ func StringToIPAddress(addressString string) (IPAddress, error) {
 			address.PrefixLength = 32
 	}
 	if err != nil {
-		fmt.Printf(RED + "  Sscanf in StringToIPAddress failed with error: %v.\n" + RST, err)
 		return address, err
 	}
 	address.IntegerValue = 256*(256*(256*address.Octets[0]+address.Octets[1])+address.Octets[2])+address.Octets[3]
