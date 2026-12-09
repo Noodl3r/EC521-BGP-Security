@@ -21,7 +21,8 @@ type Store struct {
 	CA    *x509.Certificate // trust-anchor root certificate
 	caKey *ecdsa.PrivateKey // CA signing key (never leaves the CA)
 	certs map[int]*Cert     // enrolled ASN -> private-key-holding cert
-	roas  []*ROA        // published, verified ROAs
+	roas  []*ROA            // published, verified ROAs
+	aspas []*ASPA           // published, verified ASPAs
 }
 
 var RPKI *Store         // global RPKI trust store (CA + ROAs)
@@ -103,9 +104,36 @@ func (s *Store) PublishROA(roa *ROA) error {
 	return nil
 }
 
+// PublishASPA verifies a ROA and, if valid, adds it to the repository.
+// Invalid or forged ROAs are rejected with an error.
+func (s *Store) PublishASPA(aspa *ASPA) error {
+	if s == nil || s.CA == nil {
+		return fmt.Errorf("pki: trust store is not initialized")
+	}
+	if err := VerifyASPA(aspa, s.CA); err != nil {
+		return fmt.Errorf("ROA rejected: %w", err)
+	}
+	published := cloneASPA(aspa)
+	// Replace an existing ASPA for the same ProviderASN.
+	for i, a := range s.aspas {
+		if a.ASN == published.ASN && a.ProviderASN == published.ProviderASN {
+			s.aspas[i] = published
+			return nil
+		}
+	}
+	s.aspas = append(s.aspas, published)
+	return nil
+}
+
 func cloneROA(roa *ROA) *ROA {
 	cloned := *roa
 	cloned.Sig = append([]byte(nil), roa.Sig...)
+	return &cloned
+}
+
+func cloneASPA(aspa *ASPA) *ASPA {
+	cloned := *aspa
+	cloned.Sig = append([]byte(nil), aspa.Sig...)
 	return &cloned
 }
 
@@ -123,6 +151,24 @@ func (s *Store) ROAs() []*ROA {
 			return out[i].ASN < out[j].ASN
 		}
 		return out[i].Prefix.Representation < out[j].Prefix.Representation
+	})
+	return out
+}
+
+// ASPAs returns all published ROAs, sorted by ASN then prefix.
+func (s *Store) ASPAs() []*ASPA {
+	if s == nil {
+		return nil
+	}
+	out := make([]*ASPA, len(s.aspas))
+	for i, aspa := range s.aspas {
+		out[i] = cloneASPA(aspa)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ASN != out[j].ASN {
+			return out[i].ASN < out[j].ASN
+		}
+		return out[i].ProviderASN < out[j].ProviderASN
 	})
 	return out
 }

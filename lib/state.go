@@ -12,4 +12,5 @@ var (
 	EventLog           []LogEntry                // chronological simulation event log
 	Tick               int                       // monotonically-increasing simulation clock
 	ROVEnabled         bool                      // master switch for Route Origin Validation
+	ASPAEnabled        bool                      // master switch for Autonomous System Provider Authorization
 )

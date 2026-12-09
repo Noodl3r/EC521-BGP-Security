@@ -11,7 +11,7 @@
  *              4. the ECDSA signature matches the certificate key
  *
  * Check (2) is what stops ROA replay: a hijacker cannot copy the
- * victim's ROA and present it as its own authorisation.
+ * victim's ROA and present it as its own authorization.
  */
 package pki
 
@@ -30,10 +30,10 @@ import (
 // ROALifetime is how long a freshly created ROA remains valid.
 const ROALifetime = 12 * time.Hour
 
-// digest computes the canonical signed payload of a ROA:
+// digestROA computes the canonical signed payload of a ROA:
 //
 //	SHA-256( ASN(be32) | Prefix | MaxLen(byte) | Expires(unix be64) )
-func digest(asn int, prefix string, maxLen int, expires time.Time) []byte {
+func digestROA(asn int, prefix string, maxLen int, expires time.Time) []byte {
 	var buf bytes.Buffer
 	_ = binary.Write(&buf, binary.BigEndian, uint32(asn))
 	_ = binary.Write(&buf, binary.BigEndian, uint16(len(prefix)))
@@ -44,7 +44,7 @@ func digest(asn int, prefix string, maxLen int, expires time.Time) []byte {
 	return sum[:]
 }
 
-// CreateROA signs a Route Origin Authorisation with the AS's private
+// CreateROA signs a Route Origin Authorization with the AS's private
 // key.  cert must be the key-holding copy issued to this AS.
 func CreateROA(cert *Cert, prefix string, maxLen int) (*ROA, error) {
 	if cert == nil || cert.Key == nil {
@@ -60,22 +60,13 @@ func CreateROA(cert *Cert, prefix string, maxLen int) (*ROA, error) {
 	if err != nil {
 		return nil, err
 	}
-	/* TODO: Checks for IPv6, do we need these, or can we just use IPv4
-	maxBits := 128
-	if pfx.Addr().Is4() {
-		maxBits = 32
-	}
-	if maxLen < pfx.Bits() || maxLen > maxBits {
-		return nil, fmt.Errorf("pki: maxLength /%d is invalid for prefix %s", maxLen, prefixAddress.Representation)
-	}
-	*/
 	pub, ok := cert.X509.PublicKey.(*ecdsa.PublicKey)
 	if !ok || pub.X == nil || pub.Y == nil || cert.Key.X == nil || cert.Key.Y == nil ||
 		pub.X.Cmp(cert.Key.X) != 0 || pub.Y.Cmp(cert.Key.Y) != 0 {
 		return nil, fmt.Errorf("pki: private key does not match certificate")
 	}
 	exp := time.Now().Add(ROALifetime).UTC().Truncate(time.Second)
-	d := digest(cert.ASN, prefixAddress.Representation, maxLen, exp)
+	d := digestROA(cert.ASN, prefixAddress.Representation, maxLen, exp)
 	sig, err := ecdsa.SignASN1(rand.Reader, cert.Key, d)
 	if err != nil {
 		return nil, err
@@ -155,7 +146,7 @@ func VerifyROA(roa *ROA, ca *x509.Certificate) error {
 	if !ok {
 		return fmt.Errorf("certificate public key is not ECDSA")
 	}
-	if !ecdsa.VerifyASN1(pub, digest(roa.ASN, roa.Prefix.Representation, roa.MaxLen, roa.Expires), roa.Sig) {
+	if !ecdsa.VerifyASN1(pub, digestROA(roa.ASN, roa.Prefix.Representation, roa.MaxLen, roa.Expires), roa.Sig) {
 		return fmt.Errorf("ROA signature verification failed")
 	}
 	return nil

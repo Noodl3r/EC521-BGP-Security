@@ -1,7 +1,7 @@
 /*
  * pki/types.go
  * Core PKI / RPKI domain types: certificates, Route Origin
- * Authorisations (ROAs), and route-validation results.
+ * Authorizations (ROAs), and route-validation results.
  *
  * This package models a simplified RPKI (RFC 6480):
  *
@@ -9,7 +9,7 @@
  *   - A trust-anchor CA issues each AS an X.509 certificate that
  *     cryptographically binds the AS Number to its public key.
  *   - An AS publishes ROAs: signed statements of the form
- *     "AS <n> is authorised to originate <prefix> (maxLen <m>)".
+ *     "AS <n> is authorized to originate <prefix> (maxLen <m>)".
  *   - Receiving routers validate every BGP UPDATE against the ROA
  *     trust store before installing it into the RIB (RFC 6811).
  *
@@ -35,10 +35,10 @@ type ValidationResult int
 const (
 	// NotFound — no ROA covers this prefix; deployment-neutral, accept.
 	NotFound ValidationResult = iota
-	// Valid — a ROA covers the prefix and authorises the origin AS.
+	// Valid — a ROA covers the prefix and authorizes the origin AS.
 	Valid
 	// Invalid — a ROA covers the prefix but the origin AS is NOT
-	// authorised (ASN mismatch or maxLength exceeded).  Drop the route.
+	// authorized (ASN mismatch or maxLength exceeded).  Drop the route.
 	Invalid
 )
 
@@ -78,9 +78,9 @@ func (c *Cert) Fingerprint() string {
 	return fmt.Sprintf("%X", c.X509.SubjectKeyId[:8])
 }
 
-// ── Route Origin Authorisation ────────────────────────────────────────────────
+// ── Route Origin Authorization ────────────────────────────────────────────────
 
-// ROA is a Route Origin Authorisation: a signed declaration that
+// ROA is a Route Origin Authorization: a signed declaration that
 // AS <ASN> is permitted to originate <Prefix> with prefix lengths up
 // to <MaxLen>.  It is the RPKI object that defeats prefix hijacks.
 //
@@ -90,10 +90,29 @@ func (c *Cert) Fingerprint() string {
 //
 // Any tampering with any field invalidates the signature.
 type ROA struct {
-	ASN     int       // authorised origin AS
+	ASN     int       // authorized origin AS
 	Prefix  lib.IPAddress    // CIDR prefix, e.g. "203.0.113.0/24"
-	MaxLen  int       // most specific prefix length authorised
+	MaxLen  int       // most specific prefix length authorized
 	Sig     []byte    // ASN.1 ECDSA signature over the digest
 	CertPem string    // PEM certificate of the issuing AS
 	Expires time.Time // ROA expiry timestamp
+}
+
+// ── Route Origin Authorization ────────────────────────────────────────────────
+
+// ROA is a Route Origin Authorization: a signed declaration that
+// AS <ASN> is permitted to originate <Prefix> with prefix lengths up
+// to <MaxLen>.  It is the RPKI object that defeats prefix hijacks.
+//
+// Digest that is signed (SHA-256 over the concatenation):
+//
+//	ASN | Prefix | MaxLen | ExpiresAt(unix)
+//
+// Any tampering with any field invalidates the signature.
+type ASPA struct {
+	ASN     int       // authorized origin AS
+	ProviderASN int   // authroized provider AS
+	Sig     []byte    // ASN.1 ECDSA signature over the digest
+	CertPem string    // PEM certificate of the issuing AS
+	Expires time.Time // ASPA expiry timestamp
 }

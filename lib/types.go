@@ -60,6 +60,7 @@ type AutonomousSystem struct {
 	Name     string        // human-readable label e.g. "AS1-TierOne-ISP"
 	RID      IPAddress                // BGP Router-ID (dotted-IPv4 format)
 	Prefixes []IPAddress              // IP prefixes legitimately owned by this AS
+	AuthorizedProviders []int         // ASNs that are authorized providers to this AS in ASPA
 	Peers          map[int]*Peer      // all configured BGP peering sessions
 	RoutingTable   map[string]*Route  // IP Routing Table, containing only the best routes to each prefix
 	RIBTable       map[string][]Route // BGP Routing Information Base (RIB) - includes all possible routes
@@ -67,7 +68,8 @@ type AutonomousSystem struct {
 	Desc     string        // short human-readable description
 
 	// ── PKI / RPKI state ─────────────────────────────────────────────
-	PKIEnabled bool   // true = this AS holds a certificate and signs ROAs
+	ROVEnabled bool   // true = this AS holds a certificate and signs ROAs
+	ASPAEnabled bool   // true = this AS holds has registered
 	KeyFP      string // short certificate fingerprint for display
 }
 

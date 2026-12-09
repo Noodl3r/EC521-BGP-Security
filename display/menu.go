@@ -68,7 +68,7 @@ func ShowTopology() {
 		}
 
 		pkiCell := lib.DIM + "  --" + lib.RST
-		if lib.Network[asn].PKIEnabled {
+		if lib.Network[asn].ROVEnabled {
 			pkiCell = lib.GRN + "RPKI" + lib.RST
 		}
 		fmt.Printf(lib.CYN+"  | "+lib.RST+"%sAS%-4d%s"+lib.CYN+" | "+lib.RST+
@@ -353,7 +353,7 @@ func ShowPKI() {
 		"  +--------+--------------------------------------+\n" + lib.RST)
 	for _, asn := range lib.SystemDisplayOrder {
 		system := lib.Network[asn]
-		if !system.PKIEnabled {
+		if !system.ROVEnabled {
 			continue
 		}
 		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
@@ -362,7 +362,7 @@ func ShowPKI() {
 	fmt.Printf(lib.CYN +
 		"  +--------+--------------------------------------+\n" + lib.RST)
 
-	fmt.Printf(lib.BOLD + "\n  Published ROAs (Route Origin Authorisations):\n\n" + lib.RST)
+	fmt.Printf(lib.BOLD + "\n  Published ROAs (Route Origin Authorizations):\n\n" + lib.RST)
 	fmt.Printf(lib.CYN +
 		"  +--------+---------------------+---------+-------------------+\n" +
 		"  |  ASN   | Prefix              | MaxLen  | Expires           |\n" +
@@ -376,8 +376,8 @@ func ShowPKI() {
 	fmt.Printf(lib.CYN +
 		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
 	fmt.Printf(lib.DIM + "\n  Verdicts: " + lib.RST +
-		lib.GRN + "VALID" + lib.RST + " = ROA authorises origin  |  " +
-		lib.RED + "INVALID" + lib.RST + " = ROA covers prefix, origin not authorised  |  " +
+		lib.GRN + "VALID" + lib.RST + " = ROA authorizes origin  |  " +
+		lib.RED + "INVALID" + lib.RST + " = ROA covers prefix, origin not authorized  |  " +
 		lib.DIM + "NOTFOUND" + lib.RST + " = no covering ROA (accepted)\n" + lib.RST)
 }
 
@@ -456,7 +456,9 @@ func ShowMenu() {
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.GRN +
 		"  12)  RPKI / PKI Trust Store                                " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.GRN +
-		"  13)  Enable PKI for an AS                                  " + lib.CYN + "|\n" + lib.RST)
+		"  13)  Enable ROV for an AS                                  " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.GRN +
+		"  14)  Enable ASPA for an AS                                 " + lib.CYN + "|\n" + lib.RST)
 
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
 		"  SYSTEM ─────────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
@@ -560,13 +562,13 @@ func DoBlackhole() {
 		"\n  Blackhole applied.  AS%d is now unreachable.\n"+lib.RST, tgt)
 }
 
-// DoEnablePKI handles option 13: enroll an AS in the RPKI.
-func DoEnablePKI() {
-	util.Hdr("ENABLE PKI FOR AN AS")
+// DoEnableROA handles option 13: enroll an AS in the RPKI with ROV enabled.
+func DoEnableROV() {
+	util.Hdr("ENABLE ROV FOR AN AS")
 	fmt.Printf("  Unenrolled ASes:\n")
 	any := false
 	for _, asn := range lib.SystemDisplayOrder {
-		if !lib.Network[asn].PKIEnabled {
+		if !lib.Network[asn].ROVEnabled {
 			fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
 			any = true
 		}
@@ -581,10 +583,40 @@ func DoEnablePKI() {
 		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
 		return
 	}
-	if util.EnablePKI(asn) {
+	if util.EnableROV(asn) {
 		fmt.Printf(lib.GRN+
 			"\n  AS%d enrolled — certificate issued and ROAs published.\n"+lib.RST, asn)
 		fmt.Printf("  Run option 7 (Route Advertisement) to re-converge under ROV.\n")
+	} else {
+		fmt.Printf(lib.RED+
+			"\n  Could not enroll AS%d (unknown, offline, or already enrolled).\n"+lib.RST, asn)
+	}
+}
+
+// DoEnableASPA handles option 13: enroll an AS in the RPKI.
+func DoEnableASPA() {
+	util.Hdr("ENABLE ASPA FOR AN AS")
+	fmt.Printf("  Unenrolled ASes:\n")
+	any := false
+	for _, asn := range lib.SystemDisplayOrder {
+		if !lib.Network[asn].ASPAEnabled {
+			fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
+			any = true
+		}
+	}
+	if !any {
+		fmt.Printf(lib.GRN + "  All ASes are already enrolled in the RPKI.\n" + lib.RST)
+		return
+	}
+	fmt.Printf("\n  Enter AS number to enroll: ")
+	asn, err := util.ReadInt()
+	if err != nil {
+		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
+		return
+	}
+	if util.EnableASPA(asn) {
+		fmt.Printf(lib.GRN+
+			"\n  AS%d enrolled — certificate issued and ASPA published.\n"+lib.RST, asn)
 	} else {
 		fmt.Printf(lib.RED+
 			"\n  Could not enroll AS%d (unknown, offline, or already enrolled).\n"+lib.RST, asn)
@@ -638,7 +670,9 @@ func Run() {
 		case 12:
 			ShowPKI()
 		case 13:
-			DoEnablePKI()
+			DoEnableROV()
+		case 14:
+			DoEnableASPA()
 		case 15:
 			util.Restore()
 			fmt.Printf(lib.GRN + "\n  Network restored to default state.\n" + lib.RST)

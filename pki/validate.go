@@ -4,8 +4,8 @@
  *
  * For a BGP UPDATE claiming (prefix, originAS):
  *
- *   Valid    — at least one ROA covers the prefix and authorises originAS
- *   Invalid  — at least one ROA covers the prefix, but NONE authorises
+ *   Valid    — at least one ROA covers the prefix and authorizes originAS
+ *   Invalid  — at least one ROA covers the prefix, but NONE authorizes
  *              originAS (wrong ASN, or announced length exceeds maxLength)
  *   NotFound — no ROA covers the prefix at all (neutral — accept)
  *
@@ -50,14 +50,14 @@ func (s *Store) RouteOriginValidation(originAS int, prefix string) ValidationRes
 		if !covers(roaPfx, ann) {
 			continue
 		}
-		// Announced prefix must not exceed the ROA's authorised maxLength.
+		// Announced prefix must not exceed the ROA's authorized maxLength.
 		if ann.Bits() > roa.MaxLen {
-			covered = true // covered but length-unauthorised
+			covered = true // covered but length-unauthorized
 			continue
 		}
 		covered = true
 		if roa.ASN == originAS {
-			return Valid // one authorising ROA is enough
+			return Valid // one authorizing ROA is enough
 		}
 	}
 
@@ -72,9 +72,9 @@ func (s *Store) RouteOriginValidation(originAS int, prefix string) ValidationRes
 func (s *Store) Explain(originAS int, prefix string) string {
 	switch s.RouteOriginValidation(originAS, prefix) {
 	case Valid:
-		return fmt.Sprintf("ROA VALID: AS%d authorised to originate %s", originAS, prefix)
+		return fmt.Sprintf("ROA VALID: AS%d authorized to originate %s", originAS, prefix)
 	case Invalid:
-		return fmt.Sprintf("ROA INVALID: no ROA authorises AS%d to originate %s", originAS, prefix)
+		return fmt.Sprintf("ROA INVALID: no ROA authorizes AS%d to originate %s", originAS, prefix)
 	default:
 		return fmt.Sprintf("ROA NOT FOUND: %s has no covering ROA", prefix)
 	}

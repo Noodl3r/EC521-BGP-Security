@@ -43,14 +43,14 @@ standard library (`crypto/ecdsa`, `crypto/x509`):
 * **Trust anchor CA** — a self-signed ECDSA P-256 root certificate.
 * **AS certificates** — the CA issues each enrolled AS an X.509 certificate
   binding its AS Number to its public key (`CN=AS<n>`, SPIFFE URI SAN).
-* **ROAs (Route Origin Authorisations)** — an AS signs
+* **ROAs (Route Origin Authorizations)** — an AS signs
   `ASN | Prefix | MaxLen | Expires` with its private key.  Verification
   checks the certificate chain, the **ASN binding** (so a ROA cannot be
   replayed by another AS), expiry, and the signature.
 * **Route Origin Validation (RFC 6811)** — every BGP UPDATE is checked
   before RIB installation:
-  * `VALID` — a ROA authorises this origin AS for the prefix → accept
-  * `INVALID` — a ROA covers the prefix but does not authorise the origin
+  * `VALID` — a ROA authorizes this origin AS for the prefix → accept
+  * `INVALID` — a ROA covers the prefix but does not authorize the origin
     → **reject** the route
   * `NOTFOUND` — no covering ROA → accept (deployment-neutral)
 

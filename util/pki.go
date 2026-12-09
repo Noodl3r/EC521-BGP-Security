@@ -13,23 +13,31 @@ import (
 func InitializePKI() {
 	pki.RPKI = nil
 	lib.ROVEnabled = false
+	lib.ASPAEnabled = false
 	for _, system := range lib.Network {
-		system.PKIEnabled = false
+		system.ROVEnabled = false
+		system.ASPAEnabled = false
 		system.KeyFP = ""
 	}
 }
 
 // enrollAS issues a certificate to a and publishes one ROA per owned
-// prefix. It is called by EnablePKI (menu option 13).
-func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
-	cert, err := store.Enroll(a.ASN)
-	if err != nil {
-		return err
+// prefix. It is called by EnableROV (menu option 13).
+func enrollAS_ROV(store *pki.Store, a *lib.AutonomousSystem) error {
+	var err error
+	cert, ok := store.Cert(a.ASN)
+	if !ok {
+		cert, err = store.Enroll(a.ASN)
+		if err != nil {
+			return err
+		}
+		a.KeyFP = cert.Fingerprint()
+		LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
+			a.ASN, a.KeyFP), 0)
 	}
-	a.PKIEnabled = true
-	a.KeyFP = cert.Fingerprint()
-	LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
-		a.ASN, a.KeyFP), 0)
+
+	a.ROVEnabled = true
+
 	for _, pfx := range a.Prefixes {
 		maxLen := pfx.PrefixLength
 		roa, err := pki.CreateROA(cert, pfx.Representation, maxLen)
@@ -47,11 +55,45 @@ func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
 	return nil
 }
 
-// EnablePKI enrolls a single AS in the RPKI and publishes ROAs
+// enrollAS issues a certificate to a and publishes one ROA per owned
+// prefix. It is called by EnableROV (menu option 13).
+func enrollAS_ASPA(store *pki.Store, a *lib.AutonomousSystem) error {
+	var err error
+	cert, ok := store.Cert(a.ASN)
+	if !ok {
+		cert, err = store.Enroll(a.ASN)
+		if err != nil {
+			return err
+		}
+		a.KeyFP = cert.Fingerprint()
+		LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
+			a.ASN, a.KeyFP), 0)
+	}
+
+	a.ASPAEnabled = true
+
+	for _, providerASN := range a.AuthorizedProviders {
+		aspa, err := pki.CreateASPA(cert, providerASN)
+		if err != nil {
+			LogAdd(fmt.Sprintf("[PKI] ASPA signing failed for AS%d -> AS%d: %v", a.ASN, providerASN, err), 2)
+			continue
+		}
+		if err := store.PublishASPA(aspa); err != nil {
+			LogAdd(fmt.Sprintf("[PKI] ASPA publish failed for AS%d -> AS%d: %v", a.ASN, providerASN, err), 2)
+			continue
+		}
+		LogAdd(fmt.Sprintf("[PKI] ASPA published: AS%d -> AS%d ",
+			a.ASN, providerASN), 4)
+	}
+
+	return nil
+}
+
+// EnableROV enrolls a single AS in the RPKI and publishes ROAs
 // for its prefixes (menu option 13).  Returns false when the AS cannot
 // be enrolled (unknown, offline, or already enrolled).
-func EnablePKI(asn int) bool {
-	if FindAS(asn) < 0 || lib.Network[asn].PKIEnabled {
+func EnableROV(asn int) bool {
+	if FindAS(asn) < 0 || lib.Network[asn].ROVEnabled {
 		return false
 	}
 	store := pki.RPKI
@@ -63,12 +105,39 @@ func EnablePKI(asn int) bool {
 			return false
 		}
 	}
-	if err := enrollAS(store, lib.Network[asn]); err != nil {
+	if err := enrollAS_ROV(store, lib.Network[asn]); err != nil {
 		LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
 		return false
 	}
 	pki.RPKI = store
 	lib.ROVEnabled = true
+	revalidateRoutes()
+	return true
+}
+
+// EnableASPA enrolls a single AS in the RPKI and publishes an ASPA
+// for its providers (menu option 14).  Returns false when the AS cannot
+// be enrolled (unknown, offline, or already enrolled).
+func EnableASPA(asn int) bool {
+	if FindAS(asn) < 0 || lib.Network[asn].ASPAEnabled {
+		return false
+	}
+	store := pki.RPKI
+	if store == nil {
+		var err error
+		store, err = pki.NewStore()
+		if err != nil {
+			LogAdd(fmt.Sprintf("[PKI] trust store init failed: %v", err), 2)
+			return false
+		}
+	}
+	if err := enrollAS_ASPA(store, lib.Network[asn]); err != nil {
+		LogAdd(fmt.Sprintf("[PKI] enrolment failed for AS%d: %v", asn, err), 2)
+		return false
+	}
+	pki.RPKI = store
+	lib.Network[asn].ASPAEnabled = true
+	lib.ASPAEnabled = true
 	revalidateRoutes()
 	return true
 }
@@ -157,7 +226,7 @@ func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 	case pki.Invalid:
 		recordRejectedRoute(targetASN, *rt)
 		LogAdd(fmt.Sprintf(
-			"[ROA] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (origin AS%d not authorised)",
+			"[ROA] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (origin AS%d not authorized)",
 			sourceASN, targetASN, rt.Prefix.Representation, rt.OriginAS), 2)
 		return false
 	default:
