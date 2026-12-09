@@ -81,6 +81,7 @@ func AddAutonomousSystem(asn int, name string, description string, rid string, p
 		ASN: asn, Name: name, Desc: description, RID: ridAddress,
 		Alive: true, Prefixes: prefixAddresses, Peers: make(map[int]*lib.Peer),
 		RoutingTable: make(map[string]*lib.Route), RIBTable: make(map[string][]lib.Route),
+		AuthorizedProviders: nil,
 	}
 	lib.RIDLookup[rid] = asn
 	for prefixIndex := range prefixAddresses {
@@ -103,6 +104,10 @@ func AddLocalRoute(asn int, prefix lib.IPAddress) {
 		IsNewRoute:  true,
 	})
 	lib.Network[asn].RoutingTable[prefix.Representation] = &lib.Network[asn].RIBTable[prefix.Representation][len(lib.Network[asn].RIBTable[prefix.Representation])-1]
+}
+
+func AddAuthorizedProvider(asn, providerASN int) {
+	lib.Network[asn].AuthorizedProviders = append(lib.Network[asn].AuthorizedProviders, providerASN)
 }
 
 // ── Network Init ──────────────────────────────────────────────────────────────
@@ -155,16 +160,25 @@ func InitSim() {
 	AddPeer(2, 1, true) // AS1 <-> AS2
 	AddPeer(1, 3, true)
 	AddPeer(3, 1, true) // AS1 <-> AS3
+	AddAuthorizedProvider(3, 1)
 	AddPeer(1, 5, true)
 	AddPeer(5, 1, true) // AS1 <-> AS5
+	AddAuthorizedProvider(5, 1)
 	AddPeer(2, 4, true)
 	AddPeer(4, 2, true) // AS2 <-> AS4
+	AddAuthorizedProvider(4, 2)
 	AddPeer(2, 5, true)
 	AddPeer(5, 2, true) // AS2 <-> AS5
+	AddAuthorizedProvider(5, 2)
+	AddPeer(7, 2, true)
+	AddPeer(2, 7, true) // AS2 <-> AS7
+	AddAuthorizedProvider(7, 2)
 	AddPeer(5, 6, true)
 	AddPeer(6, 5, true) // AS5 <-> AS6
+	AddAuthorizedProvider(6, 5)
 	AddPeer(5, 7, true)
 	AddPeer(7, 5, true) // AS5 <-> AS7
+	AddAuthorizedProvider(7, 5)
 	AddPeer(6, 7, true)
 	AddPeer(7, 6, true) // AS6 <-> AS7
 

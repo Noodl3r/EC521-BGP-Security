@@ -64,7 +64,7 @@ func (s *Store) Enroll(asn int) (*Cert, error) {
 	publicCert := &Cert{
 		X509: cert.X509,
 		ASN:  cert.ASN,
-		Key:  nil,
+		Key:  cert.Key, // TODO: this should be nil, it was changed as a workaround for enrolling in ASPA and ROV separately
 		Pem:  cert.Pem,
 	}
 	s.certs[asn] = publicCert

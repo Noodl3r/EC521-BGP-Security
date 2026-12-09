@@ -339,8 +339,16 @@ func ShowPKI() {
 
 	fmt.Printf(lib.BOLD + "  Trust Anchor:\n\n" + lib.RST)
 	fmt.Printf("    CA : "+lib.CYN+"%s"+lib.RST+"\n", pki.RPKI.CA.Subject.CommonName)
+
 	fmt.Printf("    ROV enforcement: ")
 	if lib.ROVEnabled {
+		fmt.Printf(lib.GRN + "ON" + lib.RST + "\n")
+	} else {
+		fmt.Printf(lib.RED + "OFF" + lib.RST + "\n")
+	}
+
+	fmt.Printf("    ASPA enforcement: ")
+	if lib.ASPAEnabled {
 		fmt.Printf(lib.GRN + "ON" + lib.RST + "\n\n")
 	} else {
 		fmt.Printf(lib.RED + "OFF" + lib.RST + "\n\n")
@@ -353,7 +361,7 @@ func ShowPKI() {
 		"  +--------+--------------------------------------+\n" + lib.RST)
 	for _, asn := range lib.SystemDisplayOrder {
 		system := lib.Network[asn]
-		if !system.ROVEnabled {
+		if !(system.ROVEnabled || system.ASPAEnabled) {
 			continue
 		}
 		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
@@ -361,20 +369,36 @@ func ShowPKI() {
 	}
 	fmt.Printf(lib.CYN +
 		"  +--------+--------------------------------------+\n" + lib.RST)
-
-	fmt.Printf(lib.BOLD + "\n  Published ROAs (Route Origin Authorizations):\n\n" + lib.RST)
-	fmt.Printf(lib.CYN +
-		"  +--------+---------------------+---------+-------------------+\n" +
-		"  |  ASN   | Prefix              | MaxLen  | Expires           |\n" +
-		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
-	for _, r := range pki.RPKI.ROAs() {
-		fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
-			"%-19s"+lib.CYN+" | "+lib.RST+"/%-6d"+lib.CYN+" | "+lib.RST+
-			"%-17s"+lib.CYN+" |\n"+lib.RST,
-			r.ASN, r.Prefix.Representation, r.MaxLen, r.Expires.Format("2006-01-02 15:04"))
+	if len(pki.RPKI.ROAs()) > 0 {
+		fmt.Printf(lib.BOLD + "\n  Published ROAs (Route Origin Authorizations):\n\n" + lib.RST)
+		fmt.Printf(lib.CYN +
+			"  +--------+---------------------+---------+-------------------+\n" +
+			"  |  ASN   | Prefix              | MaxLen  | Expires           |\n" +
+			"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
+		for _, r := range pki.RPKI.ROAs() {
+			fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
+				"%-19s"+lib.CYN+" | "+lib.RST+"/%-6d"+lib.CYN+" | "+lib.RST+
+				"%-17s"+lib.CYN+" |\n"+lib.RST,
+				r.ASN, r.Prefix.Representation, r.MaxLen, r.Expires.Format("2006-01-02 15:04"))
+		}
+		fmt.Printf(lib.CYN +
+			"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
 	}
-	fmt.Printf(lib.CYN +
-		"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
+
+	if len(pki.RPKI.ASPAs()) > 0 {
+		fmt.Printf(lib.BOLD + "\n  Published ASPAs (Autonomous System Provider Authorizations):\n\n" + lib.RST)
+		fmt.Printf(lib.CYN +
+			"  +--------+--------------+-------------------+\n" +
+			"  |  ASN   | Provider ASN | Expires           |\n" +
+			"  +--------+--------------+-------------------+\n" + lib.RST)
+		for _, a := range pki.RPKI.ASPAs() {
+			fmt.Printf(lib.CYN+"  | "+lib.RST+"AS%-4d"+lib.CYN+" | "+lib.RST+
+				"AS%-10d"+lib.CYN+" | "+lib.RST+"%-17s"+lib.CYN+" |\n"+lib.RST,
+				a.ASN, a.ProviderASN, a.Expires.Format("2006-01-02 15:04"))
+		}
+		fmt.Printf(lib.CYN +
+			"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
+	}
 	fmt.Printf(lib.DIM + "\n  Verdicts: " + lib.RST +
 		lib.GRN + "VALID" + lib.RST + " = ROA authorizes origin  |  " +
 		lib.RED + "INVALID" + lib.RST + " = ROA covers prefix, origin not authorized  |  " +
