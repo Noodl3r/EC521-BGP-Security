@@ -80,7 +80,7 @@ func AddAutonomousSystem(asn int, name string, description string, rid string, p
 	lib.Network[asn] = &lib.AutonomousSystem{
 		ASN: asn, Name: name, Desc: description, RID: ridAddress,
 		Alive: true, Prefixes: prefixAddresses, Peers: make(map[int]*lib.Peer),
-		RoutingTable: make(map[string]*lib.Route), BGPTable: make(map[string][]lib.Route),
+		RoutingTable: make(map[string]*lib.Route), RIBTable: make(map[string][]lib.Route),
 	}
 	lib.RIDLookup[rid] = asn
 	for prefixIndex := range prefixAddresses {
@@ -92,7 +92,7 @@ func AddAutonomousSystem(asn int, name string, description string, rid string, p
 // AddLocalRoute installs a LOCAL-origin route into Network[ai]'s RIB.
 // A LOCAL route has an empty AS_PATH; the AS itself is the origin.
 func AddLocalRoute(asn int, prefix lib.IPAddress) {
-	lib.Network[asn].BGPTable[prefix.Representation] = append(lib.Network[asn].BGPTable[prefix.Representation], lib.Route{
+	lib.Network[asn].RIBTable[prefix.Representation] = append(lib.Network[asn].RIBTable[prefix.Representation], lib.Route{
 		Prefix:    prefix,
 		Path:      []int{},
 		NextHop:   asn,
@@ -102,7 +102,7 @@ func AddLocalRoute(asn int, prefix lib.IPAddress) {
 		Src:       "LOCAL",
 		IsNewRoute:  true,
 	})
-	lib.Network[asn].RoutingTable[prefix.Representation] = &lib.Network[asn].BGPTable[prefix.Representation][len(lib.Network[asn].BGPTable[prefix.Representation])-1]
+	lib.Network[asn].RoutingTable[prefix.Representation] = &lib.Network[asn].RIBTable[prefix.Representation][len(lib.Network[asn].RIBTable[prefix.Representation])-1]
 }
 
 // ── Network Init ──────────────────────────────────────────────────────────────

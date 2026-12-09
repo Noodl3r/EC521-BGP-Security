@@ -137,7 +137,7 @@ func ShowSessions() {
 
 // ── ShowRoutes ────────────────────────────────────────────────────────────────
 
-// ShowRoutes prints the full BGP RIB (Routing Information Base) for every AS.
+// ShowRoutes prints the full Routing Table for every AS.
 func ShowRoutes() {
 	util.Hdr("BGP ROUTING TABLES")
 
@@ -179,7 +179,7 @@ func ShowRoutes() {
 						rt.Prefix.Representation, util.PathToStr(rt.Path),
 						srcColor, rt.Src, lib.RST, rt.LocalPref)
 				}
-				for _, rejected := range lib.Network[asn].BGPTable[prefix.Representation] {
+				for _, rejected := range lib.Network[asn].RIBTable[prefix.Representation] {
 					if rejected.Valid || !rejected.ROAInvalid {
 						continue
 					}
@@ -198,6 +198,98 @@ func ShowRoutes() {
 		}
 		fmt.Printf(lib.CYN +
 			"  +---------------------+------------------------------+" +
+			"--------+-------+\n" + lib.RST)
+	}
+	fmt.Printf(lib.DIM + "\n  Source: " + lib.RST +
+		lib.GRN + "LOCAL" + lib.RST + " = owned  |  " +
+		lib.CYN + "eBGP" + lib.RST + " = learned externally  |  " +
+		lib.RED + "HIJACK" + lib.RST + " = fraudulent announcement  |  " +
+		lib.MAG + "REJECT" + lib.RST + " = update blocked by ROV  |  " + lib.RST)
+}
+
+// ── ShowRIBTable ────────────────────────────────────────────────────────────────
+
+// ShowRIBTable prints the full BGP RIB (Routing Information Base) for every AS.
+func ShowRIBTable() {
+	util.Hdr("BGP ROUTING INFORMATION BASES")
+	var (
+		subrouteTable []lib.Route
+		ok bool
+		selected string
+	)
+
+	for _, asn := range lib.SystemDisplayOrder {
+		aliveColor := lib.GRN
+		if !lib.Network[asn].Alive {
+			aliveColor = lib.RED
+		}
+		fmt.Printf("\n  "+lib.BOLD+"%s[AS%d] %s%s\n"+lib.RST,
+			aliveColor, asn, lib.Network[asn].Name, lib.RST)
+		if !lib.Network[asn].Alive {
+			fmt.Printf(lib.RED +
+				"    ** OFFLINE: blackholed / unreachable **\n" + lib.RST)
+			continue
+		}
+		fmt.Printf(lib.CYN +
+			"  +-----+-----------------------+------------------------------+" +
+			"--------+-------+\n" +
+			"  |     | Prefix                | AS Path                      |" +
+			" Source | LPref |\n" +
+			"  +-----+-----------------------+------------------------------+" +
+			"--------+-------+\n" + lib.RST)
+		shown := 0
+		for _, prefixASN := range lib.SystemDisplayOrder {
+			for _, prefix := range lib.Network[prefixASN].Prefixes {
+				if subrouteTable, ok = lib.Network[asn].RIBTable[prefix.Representation];
+					!ok || subrouteTable == nil {
+					continue
+				}
+				for routeIndex := range subrouteTable {
+					route := &subrouteTable[routeIndex]
+					if route.Valid {
+						shown++
+						srcColor := lib.CYN
+						switch route.Src {
+						case "LOCAL":
+							srcColor = lib.GRN
+						case "HIJACK":
+							srcColor = lib.RED
+						}
+
+						if lib.Network[asn].RoutingTable[prefix.Representation] == route {
+							selected = lib.GRN + "*" + lib.RST
+						} else {
+							selected = " "
+						}
+
+						fmt.Printf(lib.CYN+"  | "+lib.RST+"%-3d"+lib.CYN+" | "+lib.RST+
+							"%s %-19s"+lib.CYN+" | "+lib.RST+"%-28s"+lib.CYN+
+							" | %s%-6s"+lib.CYN+" | "+lib.RST+"%-5d"+lib.CYN+
+							" |\n"+lib.RST,
+							shown, selected, prefix.Representation,
+							util.PathToStr(route.Path), srcColor,
+							route.Src, route.LocalPref)
+						continue
+					}
+					if !route.ROAInvalid {
+						continue
+					}
+					shown++
+					fmt.Printf(lib.CYN+"  | "+lib.RST+"%-3d"+lib.CYN+" | "+lib.RST+
+						"  %-19s"+lib.CYN+" | "+lib.RST+"%-28s"+lib.CYN+
+						" | "+lib.MAG+"%-6s"+lib.CYN+" | "+lib.RST+
+						"%-5d"+lib.CYN+" |"+lib.RST+"\n",
+						shown, prefix.Representation,
+						util.PathToStr(route.Path), "REJECT", route.LocalPref)
+				}
+			}
+		}
+		if shown == 0 {
+			fmt.Printf("  |  (no routes — run BGP advertisement first)" +
+				"                          |\n")
+		}
+		fmt.Printf(lib.CYN +
+			"  +-----+-----------------------+------------------------------+" +
 			"--------+-------+\n" + lib.RST)
 	}
 	fmt.Printf(lib.DIM + "\n  Source: " + lib.RST +
@@ -339,23 +431,25 @@ func ShowMenu() {
 	fmt.Printf(lib.CYN + "|" + lib.RST +
 		"   3)  BGP Routing Tables                                    " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST +
-		"   4)  Event Log                                             " + lib.CYN + "|\n" + lib.RST)
+		"   4)  BGP RIB Tables                                        " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"   5)  Event Log                                             " + lib.CYN + "|\n" + lib.RST)
 
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
 		"  BGP OPERATIONS ─────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST +
-		"   5)  Establish BGP Sessions                                " + lib.CYN + "|\n" + lib.RST)
+		"   6)  Establish BGP Sessions                                " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST +
-		"   6)  Run BGP Route Advertisement                           " + lib.CYN + "|\n" + lib.RST)
+		"   7)  Run BGP Route Advertisement                           " + lib.CYN + "|\n" + lib.RST)
 
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
 		"  ACTIONS ────────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST +
-		"   7)  Send a Packet                                         " + lib.CYN + "|\n" + lib.RST)
+		"   8)  Send a Packet                                         " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.RED +
-		"   8)  Simulate BGP Route Hijack                             " + lib.CYN + "|\n" + lib.RST)
+		"   9)  Simulate BGP Route Hijack                             " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.YLW +
-		"   9)  Simulate BGP Blackhole                                " + lib.CYN + "|\n" + lib.RST)
+		"   10)  Simulate BGP Blackhole                               " + lib.CYN + "|\n" + lib.RST)
 
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
 		"  PKI / RPKI ─────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
@@ -490,7 +584,7 @@ func DoEnablePKI() {
 	if util.EnablePKI(asn) {
 		fmt.Printf(lib.GRN+
 			"\n  AS%d enrolled — certificate issued and ROAs published.\n"+lib.RST, asn)
-		fmt.Printf("  Run option 6 (Route Advertisement) to re-converge under ROV.\n")
+		fmt.Printf("  Run option 7 (Route Advertisement) to re-converge under ROV.\n")
 	} else {
 		fmt.Printf(lib.RED+
 			"\n  Could not enroll AS%d (unknown, offline, or already enrolled).\n"+lib.RST, asn)
@@ -518,53 +612,43 @@ func Run() {
 		switch choice {
 		case 1:
 			ShowTopology()
-			util.PauseKey()
 		case 2:
 			ShowSessions()
-			util.PauseKey()
 		case 3:
 			ShowRoutes()
-			util.PauseKey()
 		case 4:
-			ShowLogs()
-			util.PauseKey()
+			ShowRIBTable()
 		case 5:
+			ShowLogs()
+		case 6:
 			util.BGPEstablish()
 			ShowSessions()
 			fmt.Printf(lib.GRN + "\n  BGP sessions established!\n" + lib.RST)
-			util.PauseKey()
-		case 6:
+		case 7:
 			util.BGPAdvertise()
 			ShowRoutes()
 			fmt.Printf(lib.GRN +
 				"\n  Route advertisement complete.  Network converged.\n" + lib.RST)
-			util.PauseKey()
-		case 7:
-			DoSend()
-			util.PauseKey()
 		case 8:
-			DoHijack()
-			util.PauseKey()
+			DoSend()
 		case 9:
+			DoHijack()
+		case 10:
 			DoBlackhole()
-			util.PauseKey()
 		case 12:
 			ShowPKI()
-			util.PauseKey()
 		case 13:
 			DoEnablePKI()
-			util.PauseKey()
 		case 15:
 			util.Restore()
 			fmt.Printf(lib.GRN + "\n  Network restored to default state.\n" + lib.RST)
-			util.PauseKey()
 		case 16:
 			fmt.Printf(lib.CYN + "\n  Goodbye!  BGP Simulation terminated.\n\n" + lib.RST)
 			return
 		default:
 			fmt.Printf(lib.RED +
 				"  Unknown option\n" + lib.RST)
-			util.PauseKey()
 		}
+		util.PauseKey()
 	}
 }

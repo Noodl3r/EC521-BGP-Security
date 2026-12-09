@@ -62,7 +62,7 @@ type AutonomousSystem struct {
 	Prefixes []IPAddress              // IP prefixes legitimately owned by this AS
 	Peers          map[int]*Peer      // all configured BGP peering sessions
 	RoutingTable   map[string]*Route  // IP Routing Table, containing only the best routes to each prefix
-	BGPTable       map[string][]Route // BGP Routing Information Base (RIB) - includes all possible routes
+	RIBTable       map[string][]Route // BGP Routing Information Base (RIB) - includes all possible routes
 	Alive    bool          // false = offline / blackholed
 	Desc     string        // short human-readable description
 

@@ -280,24 +280,25 @@ func processAdvertisePacket(asn int, packet *lib.Packet) *lib.Packet {
 		}
 
 
-		routes := append(lib.Network[asn].BGPTable[prefix], newRoute)
-		lib.Network[asn].BGPTable[prefix] = routes
+		lib.Network[asn].RIBTable[prefix] = append(lib.Network[asn].RIBTable[prefix], newRoute)
 
 		bestIndex := -1
-		for i := range routes {
-			candidate := &routes[i]
+		var bestCandidate *lib.Route = nil
+		for i := range lib.Network[asn].RIBTable[prefix] {
+			candidate := &lib.Network[asn].RIBTable[prefix][i]
 			if !candidate.Valid {
 				continue
 			}
 			if bestIndex < 0 ||
-				len(candidate.Path) < len(routes[bestIndex].Path) ||
-				(len(candidate.Path) == len(routes[bestIndex].Path) &&
-					candidate.Src == "HIJACK" && routes[bestIndex].Src != "HIJACK") {
+				len(candidate.Path) < len(bestCandidate.Path) ||
+				(len(candidate.Path) == len(bestCandidate.Path) &&
+					candidate.Src == "HIJACK" && bestCandidate.Src != "HIJACK") {
+				bestCandidate = candidate
 				bestIndex = i
 			}
 		}
-		if bestIndex == len(routes)-1 {
-			lib.Network[asn].RoutingTable[prefix] = &routes[bestIndex]
+		lib.Network[asn].RoutingTable[prefix] = bestCandidate
+		if bestIndex == len(lib.Network[asn].RIBTable[prefix])-1 {
 			logStrings = append(logStrings, fmt.Sprintf("New Routing Table Entry: %s - - %s",
 			prefix, PathToStr(path)))
 		} else {
