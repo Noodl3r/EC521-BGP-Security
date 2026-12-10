@@ -33,15 +33,34 @@ const (
 
 // Route is one entry in a BGP Routing Information Base (RIB).
 type Route struct {
-	Prefix     IPAddress // destination prefix  e.g. "203.0.113.0/24"
-	Path       []int     // AS_PATH — ASNs from nearest hop to origin
-	NextHop    int       // next-hop AS number
-	LocalPref  int       // LOCAL_PREF  (higher value = more preferred)
-	Valid      bool      // false = withdrawn / inactive
-	ROAInvalid bool      // true = rejected or withdrawn by Route Origin Validation
-	OriginAS   int       // ASN that first originated this prefix
-	Src        string    // "LOCAL" | "eBGP" | "iBGP" | "HIJACK"
-	IsNewRoute bool      // Is this a new route that needs to be propagated to neighbors
+	Prefix        IPAddress // destination prefix  e.g. "203.0.113.0/24"
+	Path          []int     // AS_PATH — ASNs from nearest hop to origin
+	SecurePath    []SecurePathSegment // BGPSec signatures accumulated along the route
+	NextHop       int       // next-hop AS number
+	LocalPref     int       // LOCAL_PREF  (higher value = more preferred)
+	Valid         bool      // false = withdrawn / inactive
+	ROAInvalid    bool      // true = rejected or withdrawn by Route Origin Validation
+	BGPSecInvalid bool      // true = rejected because BGPSec verification failed
+	OriginAS      int       // ASN that first originated this prefix
+	Src           string    // "LOCAL" | "eBGP" | "iBGP" | "HIJACK" | "PATH-FORGERY"
+	IsNewRoute    bool      // Is this a new route that needs to be propagated to neighbors
+}
+
+// SecurePathSegment records one AS's signature over a prefix and the preceding
+// secure path, bound to the peer that was intended to receive the UPDATE.
+type SecurePathSegment struct {
+	SignerASN   int
+	ReceiverASN int
+	Signature   []byte
+}
+
+// RouteUpdate is the typed routing information carried alongside the legacy
+// string contents of an AdvertisePacket.
+type RouteUpdate struct {
+	Path       []int
+	SecurePath []SecurePathSegment
+	LocalPref  int
+	Src        string
 }
 
 // Peer describes one BGP peering session configured on an AS.
@@ -92,6 +111,7 @@ type Packet struct {
 	Reason  string    // human-readable drop reason (when Dropped = true)
 	Type    PacketType // Represents how the receiving AS should interpret the packet
 	Contents map[string]string // Contents of the packet, including flags set and routes advertised
+	RouteUpdates map[string]RouteUpdate
 }
 
 // LogEntry is one timestamped line in the simulation event log.

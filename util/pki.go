@@ -6,6 +6,9 @@ import (
 	"fmt"
 )
 
+// ownerCertificates models private keys held by their AS; the RPKI store keeps public-only copies.
+var ownerCertificates map[int]*pki.Cert
+
 // ── PKI / RPKI Bootstrap ──────────────────────────────────────────────────────
 
 // InitializePKI resets RPKI state. The default network has no trust
@@ -13,6 +16,8 @@ import (
 func InitializePKI() {
 	pki.RPKI = nil
 	lib.ROVEnabled = false
+	lib.BGPSecEnabled = false
+	ownerCertificates = make(map[int]*pki.Cert)
 	for _, system := range lib.Network {
 		system.PKIEnabled = false
 		system.KeyFP = ""
@@ -26,6 +31,7 @@ func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
 	if err != nil {
 		return err
 	}
+	ownerCertificates[a.ASN] = cert
 	a.PKIEnabled = true
 	a.KeyFP = cert.Fingerprint()
 	LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
@@ -45,6 +51,33 @@ func enrollAS(store *pki.Store, a *lib.AutonomousSystem) error {
 			a.ASN, pfx.Representation, maxLen), 0)
 	}
 	return nil
+}
+
+// ToggleBGPSec enables or disables BGPSec signing and route validation. Routes
+// are marked for advertisement so peers receive updates using the new mode.
+func ToggleBGPSec() bool {
+	lib.BGPSecEnabled = !lib.BGPSecEnabled
+	for _, system := range lib.Network {
+		for prefix := range system.BGPTable {
+			routes := system.BGPTable[prefix]
+			for i := range routes {
+				if !routes[i].Valid {
+					continue
+				}
+				routes[i].IsNewRoute = true
+				if !lib.BGPSecEnabled {
+					routes[i].SecurePath = nil
+				}
+			}
+			system.BGPTable[prefix] = routes
+		}
+	}
+	if lib.BGPSecEnabled {
+		LogAdd("[BGPSec] Enforcement enabled; enrolled ASes will sign route updates", 0)
+	} else {
+		LogAdd("[BGPSec] Enforcement disabled; route updates will be unsigned", 1)
+	}
+	return lib.BGPSecEnabled
 }
 
 // EnablePKI enrolls a single AS in the RPKI and publishes ROAs
@@ -70,6 +103,11 @@ func EnablePKI(asn int) bool {
 	pki.RPKI = store
 	lib.ROVEnabled = true
 	revalidateRoutes()
+	for _, system := range lib.Network {
+		for _, route := range system.RoutingTable {
+			route.IsNewRoute = true
+		}
+	}
 	return true
 }
 
@@ -105,7 +143,7 @@ func rebuildRoutingTable(system *lib.AutonomousSystem) {
 			if bestIndex < 0 ||
 				len(candidate.Path) < len(routes[bestIndex].Path) ||
 				(len(candidate.Path) == len(routes[bestIndex].Path) &&
-					candidate.Src == "HIJACK" && routes[bestIndex].Src != "HIJACK") {
+					isAttackRoute(candidate.Src) && !isAttackRoute(routes[bestIndex].Src)) {
 				bestIndex = i
 			}
 		}
@@ -114,6 +152,10 @@ func rebuildRoutingTable(system *lib.AutonomousSystem) {
 		}
 	}
 	system.RoutingTable = routingTable
+}
+
+func isAttackRoute(source string) bool {
+	return source == "HIJACK" || source == "PATH-FORGERY"
 }
 
 func recordRejectedRoute(targetASN int, route lib.Route) {
@@ -137,6 +179,37 @@ func recordRejectedRoute(targetASN int, route lib.Route) {
 	target.BGPTable[route.Prefix.Representation] = append(target.BGPTable[route.Prefix.Representation], route)
 }
 
+func recordRejectedBGPSecRoute(targetASN int, route lib.Route) {
+	target := lib.Network[targetASN]
+	if target == nil {
+		return
+	}
+	route.Valid = false
+	route.BGPSecInvalid = true
+	route.Path = append([]int(nil), route.Path...)
+	route.SecurePath = cloneSecurePath(route.SecurePath)
+	for prefix := range target.BGPTable {
+		for i := range target.BGPTable[prefix] {
+			existing := &target.BGPTable[prefix][i]
+			if !existing.Valid && existing.BGPSecInvalid &&
+				existing.Prefix.Representation == route.Prefix.Representation && existing.OriginAS == route.OriginAS {
+				*existing = route
+				return
+			}
+		}
+	}
+	target.BGPTable[route.Prefix.Representation] = append(target.BGPTable[route.Prefix.Representation], route)
+}
+
+func cloneSecurePath(securePath []lib.SecurePathSegment) []lib.SecurePathSegment {
+	cloned := make([]lib.SecurePathSegment, len(securePath))
+	for i, segment := range securePath {
+		cloned[i] = segment
+		cloned[i].Signature = append([]byte(nil), segment.Signature...)
+	}
+	return cloned
+}
+
 // ROAValidate runs Route Origin Validation (RFC 6811) for an incoming
 // UPDATE before it is installed in a RIB.  Returns true if the route
 // may be installed.
@@ -148,6 +221,7 @@ func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 	if pki.RPKI == nil || !lib.ROVEnabled {
 		return true
 	}
+
 	v := pki.RPKI.RouteOriginValidation(rt.OriginAS, rt.Prefix.Representation)
 	switch v {
 	case pki.Valid:
@@ -165,4 +239,34 @@ func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 			rt.Prefix.Representation, rt.OriginAS), 0)
 		return true
 	}
+}
+
+// BGPSecValidate verifies any secure-path signatures on an incoming route.
+// Unsigned routes remain acceptable for partial-deployment compatibility.
+func BGPSecValidate(sourceASN, targetASN int, rt *lib.Route) bool {
+	if !lib.BGPSecEnabled {
+		return true
+	}
+	if len(rt.SecurePath) == 0 {
+		LogAdd(fmt.Sprintf("[BGPSec] UNSIGNED route accepted (partial deployment): AS%d -> AS%d  %s",
+			sourceASN, targetASN, rt.Prefix.Representation), 0)
+		return true
+	}
+	if pki.RPKI == nil {
+		rt.BGPSecInvalid = true
+		LogAdd(fmt.Sprintf("[BGPSec] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s (no trust store)",
+			sourceASN, targetASN, rt.Prefix.Representation), 2)
+		recordRejectedBGPSecRoute(targetASN, *rt)
+		return false
+	}
+	if err := pki.RPKI.VerifyBGPsecPath(rt.Prefix.Representation, rt.Path, rt.SecurePath, targetASN); err != nil {
+		rt.BGPSecInvalid = true
+		recordRejectedBGPSecRoute(targetASN, *rt)
+		LogAdd(fmt.Sprintf("[BGPSec] INVALID — UPDATE REJECTED  AS%d -> AS%d  %s: %v",
+			sourceASN, targetASN, rt.Prefix.Representation, err), 2)
+		return false
+	}
+	LogAdd(fmt.Sprintf("[BGPSec] VALID   AS%d -> AS%d  %s (%d signature(s))",
+		sourceASN, targetASN, rt.Prefix.Representation, len(rt.SecurePath)), 3)
+	return true
 }

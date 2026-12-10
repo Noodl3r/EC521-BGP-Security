@@ -210,27 +210,44 @@ func processEstablishPacket(asn int, packet *lib.Packet) {
 func processAdvertisePacket(asn int, packet *lib.Packet) {
 	// Convert packet contents to path
 	for prefix, infoString := range packet.Contents {
-		splitStrings := strings.Split(infoString, ";")
-		if len(splitStrings) < 2 {
-			continue
-		}
-		pathStrings := strings.Split(splitStrings[0], ",")
-		path := []int{}
-		convertFail := false
-		for _, asnString := range pathStrings {
-			num, err := strconv.Atoi(asnString)
-			if err != nil {
-				convertFail = true
-				break
+		var (
+			path       []int
+			securePath []lib.SecurePathSegment
+			lPref      int
+			source     string
+		)
+		if update, ok := packet.RouteUpdates[prefix]; ok {
+			path = append([]int(nil), update.Path...)
+			securePath = cloneSecurePath(update.SecurePath)
+			lPref = update.LocalPref
+			source = update.Src
+		} else {
+			splitStrings := strings.Split(infoString, ";")
+			if len(splitStrings) < 2 {
+				continue
 			}
-			path = append(path, num)
+			for _, asnString := range strings.Split(splitStrings[0], ",") {
+				num, err := strconv.Atoi(asnString)
+				if err != nil {
+					path = nil
+					break
+				}
+				path = append(path, num)
+			}
+			if len(path) == 0 {
+				continue
+			}
+			var err error
+			lPref, err = strconv.Atoi(splitStrings[1])
+			if err != nil {
+				continue
+			}
+			if len(splitStrings) > 2 {
+				source = splitStrings[2]
+			}
 		}
-		if convertFail {
-			continue
-		}
-
-		lPref, err := strconv.Atoi(splitStrings[1])
-		if err != nil {
+		if len(path) == 0 || path[0] != packet.SourceASN {
+			LogAdd(fmt.Sprintf("[ADVERTISE] UPDATE rejected: AS_PATH sender does not match AS%d", packet.SourceASN), 2)
 			continue
 		}
 
@@ -252,15 +269,21 @@ func processAdvertisePacket(asn int, packet *lib.Packet) {
 
 		newRoute := lib.Route{
 			Prefix: address, Path: path,
-			NextHop: path[0], LocalPref: lPref,
+			SecurePath: securePath,
+			NextHop:    path[0], LocalPref: lPref,
 			Valid: true, OriginAS: path[len(path)-1],
 			Src: "eBGP", IsNewRoute: true,
 		}
-		if len(splitStrings) > 2 && splitStrings[2] == "HIJACK" {
-			newRoute.Src = "HIJACK"
+		if source == "HIJACK" || source == "PATH-FORGERY" {
+			newRoute.Src = source
 		}
 
-		// Rule 3: PKI: Route Origin validation
+		// Rule 3: BGPSec path validation
+		if !BGPSecValidate(path[0], asn, &newRoute) {
+			continue
+		}
+
+		// Rule 4: PKI: Route Origin validation
 		if !ROAValidate(path[0], asn, &newRoute) {
 			continue
 		}
@@ -277,7 +300,9 @@ func processAdvertisePacket(asn int, packet *lib.Packet) {
 			if bestIndex < 0 ||
 				len(candidate.Path) < len(routes[bestIndex].Path) ||
 				(len(candidate.Path) == len(routes[bestIndex].Path) &&
-					candidate.Src == "HIJACK" && routes[bestIndex].Src != "HIJACK") {
+					(isAttackRoute(candidate.Src) && !isAttackRoute(routes[bestIndex].Src) ||
+						(candidate.NextHop == path[0] && candidate.Src == routes[bestIndex].Src &&
+							slices.Equal(candidate.Path, routes[bestIndex].Path)))) {
 				bestIndex = i
 			}
 		}

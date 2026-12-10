@@ -12,4 +12,5 @@ var (
 	EventLog           []LogEntry                // chronological simulation event log
 	Tick               int                       // monotonically-increasing simulation clock
 	ROVEnabled         bool                      // master switch for Route Origin Validation
+	BGPSecEnabled      bool                      // master switch for BGPSec path validation and signing
 )

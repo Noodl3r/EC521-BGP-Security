@@ -155,11 +155,11 @@ func ShowRoutes() {
 		}
 		fmt.Printf(lib.CYN +
 			"  +---------------------+------------------------------+" +
-			"--------+-------+\n" +
+			"---------+-------+\n" +
 			"  | Prefix              | AS Path                      |" +
-			" Source | LPref |\n" +
+			" Source  | LPref |\n" +
 			"  +---------------------+------------------------------+" +
-			"--------+-------+\n" + lib.RST)
+			"---------+-------+\n" + lib.RST)
 		shown := 0
 		for _, prefixAsn := range lib.SystemDisplayOrder {
 			for _, prefix := range lib.Network[prefixAsn].Prefixes {
@@ -174,21 +174,25 @@ func ShowRoutes() {
 						srcColor = lib.RED
 					}
 					fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
-						"%-28s"+lib.CYN+" | %s%-6s%s"+lib.CYN+" | "+lib.RST+
+						"%-28s"+lib.CYN+" | %s%-7s%s"+lib.CYN+" | "+lib.RST+
 						"%-5d"+lib.CYN+" |\n"+lib.RST,
 						rt.Prefix.Representation, util.PathToStr(rt.Path),
 						srcColor, rt.Src, lib.RST, rt.LocalPref)
 				}
 				for _, rejected := range lib.Network[asn].BGPTable[prefix.Representation] {
-					if rejected.Valid || !rejected.ROAInvalid {
+					if rejected.Valid || (!rejected.ROAInvalid && !rejected.BGPSecInvalid) {
 						continue
+					}
+					rejectSource := "ROA-INV"
+					if rejected.BGPSecInvalid {
+						rejectSource = "BGPSEC"
 					}
 					shown++
 					fmt.Printf(lib.CYN+"  | "+lib.RST+"%-19s"+lib.CYN+" | "+lib.RST+
-						"%-28s"+lib.CYN+" | "+lib.MAG+"%-6s"+lib.CYN+" | "+lib.RST+
+						"%-28s"+lib.CYN+" | "+lib.MAG+"%-7s"+lib.CYN+" | "+lib.RST+
 						"%-5d"+lib.CYN+" |"+lib.RST+"\n",
 						rejected.Prefix.Representation, util.PathToStr(rejected.Path),
-						"REJECT", rejected.LocalPref)
+						rejectSource, rejected.LocalPref)
 				}
 			}
 		}
@@ -198,13 +202,13 @@ func ShowRoutes() {
 		}
 		fmt.Printf(lib.CYN +
 			"  +---------------------+------------------------------+" +
-			"--------+-------+\n" + lib.RST)
+			"---------+-------+\n" + lib.RST)
 	}
 	fmt.Printf(lib.DIM + "\n  Source: " + lib.RST +
 		lib.GRN + "LOCAL" + lib.RST + " = owned  |  " +
 		lib.CYN + "eBGP" + lib.RST + " = learned externally  |  " +
 		lib.RED + "HIJACK" + lib.RST + " = fraudulent announcement  |  " +
-		lib.MAG + "REJECT" + lib.RST + " = update blocked by ROV  |  " + lib.RST)
+		lib.MAG + "ROA-INV / BGPSEC" + lib.RST + " = update rejected by security validation  |  " + lib.RST)
 }
 
 // ── ShowLogs ──────────────────────────────────────────────────────────────────
@@ -240,6 +244,12 @@ func ShowLogs() {
 // and the published ROA repository.
 func ShowPKI() {
 	util.Hdr("RPKI / PKI TRUST STORE")
+	fmt.Printf("  BGPSec enforcement: ")
+	if lib.BGPSecEnabled {
+		fmt.Printf(lib.GRN + "ON" + lib.RST + "\n")
+	} else {
+		fmt.Printf(lib.RED + "OFF" + lib.RST + "\n")
+	}
 	if pki.RPKI == nil {
 		fmt.Printf(lib.DIM + "  RPKI is not enabled. Use option 13 to enroll an AS.\n" + lib.RST)
 		return
@@ -354,13 +364,19 @@ func ShowMenu() {
 		"   7)  Send a Packet                                         " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.RED +
 		"   8)  Simulate BGP Route Hijack                             " + lib.CYN + "|\n" + lib.RST)
-	fmt.Printf(lib.CYN + "|" + lib.RST + lib.YLW +
-		"   9)  Simulate BGP Blackhole                                " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.RED +
+		"  10)  Simulate AS_PATH Forgery                              " + lib.CYN + "|\n" + lib.RST)
+	/*
+		fmt.Printf(lib.CYN + "|" + lib.RST + lib.YLW +
+			"   9)  Simulate BGP Blackhole                                " + lib.CYN + "|\n" + lib.RST)
+	*/
 
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
-		"  PKI / RPKI ─────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
+		"  Protections ────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.GRN +
-		"  12)  RPKI / PKI Trust Store                                " + lib.CYN + "|\n" + lib.RST)
+		"  11)  RPKI / PKI Trust Store                                " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST +
+		"  12)  Toggle BGPSec Enforcement                             " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.GRN +
 		"  13)  Enable PKI for an AS                                  " + lib.CYN + "|\n" + lib.RST)
 
@@ -462,6 +478,53 @@ func DoBlackhole() {
 		"\n  Blackhole applied.  AS%d is now unreachable.\n"+lib.RST, tgt)
 }
 
+// DoPathForgery handles option 10: shorten a learned AS_PATH and re-advertise it.
+func DoPathForgery() {
+	util.Hdr("AS_PATH FORGERY (BGPSEC DEMO)")
+	fmt.Printf("  Active ASes:\n")
+	for _, asn := range lib.SystemDisplayOrder {
+		if !lib.Network[asn].Alive {
+			continue
+		}
+		fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
+	}
+	fmt.Printf("\n  Enter attacker AS number: ")
+	atk, err := util.ReadInt()
+	if err != nil {
+		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
+		return
+	}
+	if util.FindAS(atk) < 0 {
+		fmt.Printf(lib.RED + "  Unknown or offline AS.\n" + lib.RST)
+		return
+	}
+
+	fmt.Printf("\n  Prefixes with learned multi-AS paths at AS%d:\n", atk)
+	for prefix, route := range lib.Network[atk].RoutingTable {
+		if route.Valid && route.Src != "LOCAL" && len(route.Path) >= 2 {
+			fmt.Printf("    %s via %s (origin AS%d)\n",
+				prefix, util.PathToStr(route.Path), route.OriginAS)
+		}
+	}
+	fmt.Printf("  Enter prefix to forge (e.g. 192.168.1.0/24): ")
+	prefix, err := lib.StringToIPAddress(util.ReadString())
+	if err != nil {
+		fmt.Printf(lib.RED + "  Invalid prefix.\n" + lib.RST)
+		return
+	}
+	util.SimPathForgery(atk, prefix)
+}
+
+// DoToggleBGPSec handles option 11: switch BGPSec signing and validation.
+func DoToggleBGPSec() {
+	if util.ToggleBGPSec() {
+		fmt.Printf(lib.GRN + "\n  BGPSec enforcement is ON.\n" + lib.RST)
+	} else {
+		fmt.Printf(lib.YLW + "\n  BGPSec enforcement is OFF.\n" + lib.RST)
+	}
+	fmt.Printf("  Run option 6 to advertise routes using the selected mode.\n")
+}
+
 // DoEnablePKI handles option 13: enroll an AS in the RPKI.
 func DoEnablePKI() {
 	util.Hdr("ENABLE PKI FOR AN AS")
@@ -544,8 +607,14 @@ func Run() {
 		case 9:
 			DoBlackhole()
 			util.PauseKey()
-		case 12:
+		case 10:
+			DoPathForgery()
+			util.PauseKey()
+		case 11:
 			ShowPKI()
+			util.PauseKey()
+		case 12:
+			DoToggleBGPSec()
 			util.PauseKey()
 		case 13:
 			DoEnablePKI()

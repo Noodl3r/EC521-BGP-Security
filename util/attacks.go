@@ -80,6 +80,40 @@ func SimHijack(atkASN int, prefix lib.IPAddress) {
 	}
 }
 
+// SimPathForgery shortens a learned AS_PATH while preserving the original
+// origin and any signatures. The forged route is then advertised normally.
+func SimPathForgery(atkASN int, prefix lib.IPAddress) bool {
+	ai := FindAS(atkASN)
+	if ai < 0 {
+		LogAdd("[PATH-FORGERY] Attacker AS not found or offline", 2)
+		return false
+	}
+	route, ok := lib.Network[ai].RoutingTable[prefix.Representation]
+	if !ok || !route.Valid || route.Src == "LOCAL" || len(route.Path) < 2 {
+		LogAdd(fmt.Sprintf("[PATH-FORGERY] AS%d has no learned multi-AS path for %s",
+			atkASN, prefix.Representation), 2)
+		return false
+	}
+
+	originASN := route.OriginAS
+	originalPath := append([]int(nil), route.Path...)
+	forged := lib.Route{
+		Prefix: prefix, Path: []int{originASN},
+		SecurePath: cloneSecurePath(route.SecurePath),
+		NextHop:    atkASN, LocalPref: route.LocalPref, Valid: true,
+		OriginAS: originASN, Src: "PATH-FORGERY", IsNewRoute: true,
+	}
+	routes := append(lib.Network[ai].BGPTable[prefix.Representation], forged)
+	lib.Network[ai].BGPTable[prefix.Representation] = routes
+	lib.Network[ai].RoutingTable[prefix.Representation] = &routes[len(routes)-1]
+
+	LogAdd(fmt.Sprintf("[PATH-FORGERY] AS%d shortened %s from %s to origin-only path %s; origin AS%d is unchanged",
+		atkASN, prefix.Representation, PathToStr(originalPath), PathToStr(forged.Path), originASN), 2)
+	BGPAdvertise()
+	LogAdd("[PATH-FORGERY] Done. Inspect the RIB and BGPSec event log to compare acceptance.", 2)
+	return true
+}
+
 // SimBlackhole takes tgtASN offline by sending BGP NOTIFICATION CEASE to all
 // peers, withdrawing every route, and marking the AS as unreachable.
 func SimBlackhole(tgtASN int) {

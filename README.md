@@ -4,7 +4,7 @@ Group Members : Dylan Sheehan, Kevin Wang
 
 A repo for an EC521 final project about BGP security. This repository includes
 an interactive, in-memory BGP topology simulation **with a working RPKI-style
-PKI layer that cryptographically prevents prefix hijacks**.
+PKI layer and optional BGPSec path-signature simulation**.
 
 ## Run
 
@@ -54,6 +54,21 @@ standard library (`crypto/ecdsa`, `crypto/x509`):
     → **reject** the route
   * `NOTFOUND` — no covering ROA → accept (deployment-neutral)
 
+## BGPSec path validation
+
+BGPSec is an independent, default-off control (menu option `11`). Enroll ASes
+with option `13` to issue the signing keys and certificates; when BGPSec is
+enabled, each enrolled AS signs an UPDATE for its intended peer. The signature
+chain binds the prefix, preceding secure-path signatures, signing AS, and
+receiving AS. Receivers verify the available chain before accepting the UPDATE.
+
+The simulator models partial deployment: unsigned or incomplete paths remain
+acceptable, while any supplied invalid signature or inconsistent AS_PATH is
+rejected. For a meaningful path-forgery demonstration, enroll the ASes on the
+route, enable BGPSec, and run route advertisement before launching the attack.
+The existing ROV check remains independent and continues to validate the route
+origin.
+
 ### Demo walkthrough
 
 1. Options `5 → 6` — establish sessions and advertise routes with RPKI off.
@@ -63,17 +78,25 @@ standard library (`crypto/ecdsa`, `crypto/x509`):
    publish ROAs for its prefixes.
 4. Repeat the hijack from AS4. The ROA now makes it `INVALID`, so ROV rejects it.
 5. Option `12` — inspect the trust anchor, issued certificates, and ROAs.
+6. To demonstrate BGPSec, restore with option `15`, establish and advertise,
+   then enroll AS1, AS3, AS5, and AS7 with option `13`. Enable BGPSec with
+   option `11`, and run option `6` to sign the existing routes.
+7. Use option `10`, attacker AS7, prefix `192.168.1.0/24`. The attack removes
+   intermediate ASes from the learned path while preserving origin AS3.
+   Without BGPSec the shortened route is accepted; with BGPSec the altered path
+   is rejected. Restore and repeat with BGPSec off to compare the outcomes.
 
 ### Menu additions
 
 | Option | Action                                             |
 |--------|----------------------------------------------------|
+| `10`   | Simulate AS_PATH forgery (BGPSec demonstration)    |
+| `11`   | Toggle BGPSec enforcement                          |
 | `12`   | View RPKI / PKI trust store (CA, certs, ROAs)      |
 | `13`   | Enable PKI for an AS (issue cert + ROAs)            |
-| `14`   | Guided secured-hijack demo                         |
-| `15`   | Restore network (was `10`)                         |
-| `16`   | Exit (was `11`)                                    |
+| `15`   | Restore network                                    |
+| `16`   | Exit                                               |
 
 The topology table (option `1`) shows per-AS RPKI enrolment. Routing tables
-(option `3`) list ROV-rejected updates as inactive `REJECT` / `ROA-INVALID`
-rows; these entries are visible for diagnosis but are not used for forwarding.
+(option `3`) list ROV- and BGPSec-rejected updates as inactive rows; these
+entries are visible for diagnosis but are not used for forwarding.
