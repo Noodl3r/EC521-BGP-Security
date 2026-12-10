@@ -158,6 +158,7 @@ func InitSim() {
 	// ── eBGP peering pairs (both directions must be registered) ──────────
 	AddPeer(1, 2, true)
 	AddPeer(2, 1, true) // AS1 <-> AS2
+	AddAuthorizedProvider(2, 1)
 	AddPeer(1, 3, true)
 	AddPeer(3, 1, true) // AS1 <-> AS3
 	AddAuthorizedProvider(3, 1)
