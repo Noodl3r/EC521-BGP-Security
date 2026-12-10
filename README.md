@@ -71,8 +71,8 @@ standard library (`crypto/ecdsa`, `crypto/x509`):
 | `12`   | View RPKI / PKI trust store (CA, certs, ROAs)      |
 | `13`   | Enable PKI for an AS (issue cert + ROAs)            |
 | `14`   | Guided secured-hijack demo                         |
-| `15`   | Restore network (was `10`)                         |
-| `16`   | Exit (was `11`)                                    |
+| `15`   | Restore network                          |
+| `16`   | Exit                                     |
 
 The topology table (option `1`) shows per-AS RPKI enrolment. Routing tables
 (option `3`) list ROV-rejected updates as inactive `REJECT` / `ROA-INVALID`
