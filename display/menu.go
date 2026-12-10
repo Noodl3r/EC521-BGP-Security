@@ -484,8 +484,10 @@ func ShowMenu() {
 		"   8)  Send a Packet                                         " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.RED +
 		"   9)  Simulate BGP Route Hijack                             " + lib.CYN + "|\n" + lib.RST)
+	fmt.Printf(lib.CYN + "|" + lib.RST + lib.RED +
+		"   10)  Simulate Forced Origin Hijack                        " + lib.CYN + "|\n" + lib.RST)
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.YLW +
-		"   10)  Simulate BGP Blackhole                               " + lib.CYN + "|\n" + lib.RST)
+		"   11)  Simulate BGP Blackhole                               " + lib.CYN + "|\n" + lib.RST)
 
 	fmt.Printf(lib.CYN + "|" + lib.RST + lib.BOLD +
 		"  PKI / RPKI ─────────────────────────────────────────────── " + lib.CYN + "|\n" + lib.RST)
@@ -509,7 +511,7 @@ func ShowMenu() {
 
 // ── Interactive Action Handlers ───────────────────────────────────────────────
 
-// DoSend handles option 7: interactive hop-by-hop packet trace.
+// DoSend handles option 8: interactive hop-by-hop packet trace.
 func DoSend() {
 	util.Hdr("SEND A PACKET")
 	fmt.Printf("  Active ASes (possible sources):\n")
@@ -544,7 +546,7 @@ func DoSend() {
 	ShowPkt(&pkt)
 }
 
-// DoHijack handles option 8: interactive BGP route-hijack simulation.
+// DoHijack handles option 9: interactive BGP route-hijack simulation.
 func DoHijack() {
 	util.Hdr("BGP ROUTE HIJACK")
 	fmt.Printf("  Active ASes:\n")
@@ -578,7 +580,41 @@ func DoHijack() {
 		"\n  Hijack injected.  Use option 3 to inspect routing tables.\n" + lib.RST)
 }
 
-// DoBlackhole handles option 9: interactive BGP blackhole simulation.
+// DoHijack handles option 10: interactive BGP route-hijack simulation.
+func DoForcedOriginHijack() {
+	util.Hdr("FORCED ORIGIN HIJACK")
+	fmt.Printf("  Active ASes:\n")
+	for _, asn := range lib.SystemDisplayOrder {
+		if lib.Network[asn].Alive {
+			fmt.Printf("    AS%d  %s\n", asn, lib.Network[asn].Name)
+		}
+	}
+	fmt.Printf("\n  Enter attacker AS number: ")
+	atk, err := util.ReadInt()
+	if err != nil {
+		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
+		return
+	}
+	fmt.Printf("\n  Available victim prefixes:\n")
+	for _, asn := range lib.SystemDisplayOrder {
+		if lib.Network[asn].Alive {
+			for _, pfx := range lib.Network[asn].Prefixes {
+				fmt.Printf("    [AS%d]  %s\n", asn, pfx.Representation)
+			}
+		}
+	}
+	fmt.Printf("  Enter victim prefix to hijack (e.g. 203.0.113.0/24): ")
+	pfx, err := lib.StringToIPAddress(util.ReadString())
+	if err != nil {
+		fmt.Printf(lib.RED + "  Invalid input.\n" + lib.RST)
+		return
+	}
+	util.SimForcedOriginHijack(atk, pfx)
+	fmt.Printf(lib.RED +
+		"\n  Hijack injected.  Use option 3 to inspect routing tables.\n" + lib.RST)
+}
+
+// DoBlackhole handles option 11: interactive BGP blackhole simulation.
 func DoBlackhole() {
 	util.Hdr("BGP BLACKHOLE")
 	fmt.Printf("  Active ASes:\n")
@@ -629,7 +665,7 @@ func DoEnableROV() {
 	}
 }
 
-// DoEnableASPA handles option 13: enroll an AS in the RPKI.
+// DoEnableASPA handles option 14: enroll an AS in the RPKI with ASPA enabled.
 func DoEnableASPA() {
 	util.Hdr("ENABLE ASPA FOR AN AS")
 	fmt.Printf("  Unenrolled ASes:\n")
@@ -702,6 +738,8 @@ func Run() {
 		case 9:
 			DoHijack()
 		case 10:
+			DoForcedOriginHijack()
+		case 11:
 			DoBlackhole()
 		case 12:
 			ShowPKI()

@@ -38,6 +38,58 @@ func SimHijack(atkASN int, prefix lib.IPAddress) {
 	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
 }
 
+// SimForcedOriginHijack causes atkASN to falsely originate prefix and
+// propagate the fraudulent BGP UPDATE to all ESTABLISHED peers.
+//
+// The injected route carries an AS_PATH containing only the origin ASN for
+// the victim prefix — making the attacker appear as the best path to the origin.
+// A forced origin hijack evades ROV, but is often mitigated by ASPA
+func SimForcedOriginHijack(atkASN int, originPrefix lib.IPAddress) {
+	ai := FindAS(atkASN)
+	if ai < 0 {
+		LogAdd("[HIJACK] Attacker AS not found or offline", 2)
+		return
+	}
+
+	originASN := -1
+	for asn,system := range lib.Network {
+		for _,prefix := range system.Prefixes {
+			if prefix.Representation == originPrefix.Representation {
+				originASN = asn
+				break
+			}
+		}
+		if originASN >= 0 {
+			break
+		}
+	}
+
+	if originASN < 0 {
+		LogAdd("[HIJACK] Victim prefix not found", 2)
+		return
+	}
+
+	if originASN == atkASN {
+		LogAdd("[HIJACK] Victim prefix is already owned by the attacking AS", 2)
+		return
+	}
+
+	fake := lib.Route{
+		Prefix: originPrefix, Path: []int{originASN}, NextHop: atkASN,
+		LocalPref: 100, Valid: true, OriginAS: originASN,
+		Src: "HIJACK", IsNewRoute: true,
+	}
+
+	vRep := originPrefix.Representation
+	lib.Network[ai].RIBTable[vRep] = append(lib.Network[ai].RIBTable[vRep],fake)
+	lib.Network[ai].RoutingTable[vRep] = &lib.Network[ai].RIBTable[vRep][len(lib.Network[ai].RIBTable[vRep])-1]
+
+	LogAdd(fmt.Sprintf("[HIJACK] AS%d is attempting a forced origin hijack on prefix %s", ai, originPrefix.Representation), 2)
+
+	BGPAdvertise()
+	LogAdd("[HIJACK] Done. Use option 3 to inspect routing tables.", 2)
+}
+
 // SimBlackhole takes tgtASN offline by sending BGP NOTIFICATION CEASE to all
 // peers, withdrawing every route, and marking the AS as unreachable.
 func SimBlackhole(tgtASN int) {
