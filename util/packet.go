@@ -279,6 +279,10 @@ func processAdvertisePacket(asn int, packet *lib.Packet) *lib.Packet {
 			continue
 		}
 
+		// Rule 4: PKI: Autonomous System Provider Authorization
+		if !ASPAValidate(path[0], asn, &newRoute) {
+			continue
+		}
 
 		lib.Network[asn].RIBTable[prefix] = append(lib.Network[asn].RIBTable[prefix], newRoute)
 

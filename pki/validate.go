@@ -67,6 +67,81 @@ func (s *Store) RouteOriginValidation(originAS int, prefix string) ValidationRes
 	return NotFound
 }
 
+// RouteOriginValidation returns the ROV verdict for a claimed
+// (destinationAS, path) pair against every ROA in the store.
+func (s *Store) ASProviderValidation(destinationAS int, path []int) ValidationResult {
+	upRampApex := 0
+	downRampApex := len(path)
+	foundAnyCert := false
+	foundCertForPath := false
+	path = append([]int{destinationAS}, path...)
+	for upRampApex < len(path)-1 {
+		if _,ok := s.certs[path[upRampApex]]; !ok {
+			upRampApex += 1
+			continue
+		}
+
+		foundCertForPath = false
+		for _, aspa := range s.aspas {
+			if aspa.ASN != path[upRampApex] {
+				continue
+			}
+			// An ASPA cert exists for the starting AS of the current hop
+			foundAnyCert = true
+			if aspa.ProviderASN != path[upRampApex+1] {
+				continue
+			}
+			foundCertForPath = true
+			break
+		}
+		if foundCertForPath {
+			upRampApex += 1
+			// An ASPA cert exists for the current hop
+			continue
+		}
+		// No aspa cert for the current hop, up ramp apex found
+		break
+	}
+	for upRampApex < downRampApex {
+		if _,ok := s.certs[path[downRampApex]]; !ok {
+			downRampApex -= 1
+			continue
+		}
+
+		foundCertForPath = false
+		for _, aspa := range s.aspas {
+			if aspa.ASN != path[downRampApex] {
+				continue
+			}
+			// An ASPA cert exists for the ending AS of the current hop
+			foundAnyCert = true
+			if aspa.ProviderASN != path[downRampApex-1] {
+				continue
+			}
+			// An ASPA cert exists for the current hop
+			foundCertForPath = true
+			break
+		}
+
+		if foundCertForPath {
+			downRampApex -= 1
+			// An ASPA cert exists for the current hop
+			continue
+		}
+		// No aspa cert for the current hop, up ramp apex found
+		break
+	}
+
+	if downRampApex - upRampApex <= 1 {
+		return Valid
+	}
+
+	if foundAnyCert {
+		return Invalid
+	}
+	return NotFound
+}
+
 // Explain returns a human-readable explanation of the verdict —
 // used by the simulator's event log.
 func (s *Store) Explain(originAS int, prefix string) string {

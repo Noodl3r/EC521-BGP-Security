@@ -173,6 +173,8 @@ func InitSim() {
 	AddPeer(7, 2, true)
 	AddPeer(2, 7, true) // AS2 <-> AS7
 	AddAuthorizedProvider(7, 2)
+	AddPeer(4, 7, true)
+	AddPeer(7, 4, true) // AS4 <-> AS7
 	AddPeer(5, 6, true)
 	AddPeer(6, 5, true) // AS5 <-> AS6
 	AddAuthorizedProvider(6, 5)

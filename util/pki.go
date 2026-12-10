@@ -93,6 +93,16 @@ func enrollAS_ASPA(store *pki.Store, a *lib.AutonomousSystem) error {
 // for its prefixes (menu option 13).  Returns false when the AS cannot
 // be enrolled (unknown, offline, or already enrolled).
 func EnableROV(asn int) bool {
+	if asn == 0 {
+		ok := false
+		for _,asn = range lib.SystemDisplayOrder {
+			if asn == 0 {
+				continue
+			}
+			ok = EnableROV(asn) || ok
+		}
+		return ok
+	}
 	if FindAS(asn) < 0 || lib.Network[asn].ROVEnabled {
 		return false
 	}
@@ -119,6 +129,16 @@ func EnableROV(asn int) bool {
 // for its providers (menu option 14).  Returns false when the AS cannot
 // be enrolled (unknown, offline, or already enrolled).
 func EnableASPA(asn int) bool {
+	if asn == 0 {
+		ok := false
+		for _,asn = range lib.SystemDisplayOrder {
+			if asn == 0 {
+				continue
+			}
+			ok = EnableASPA(asn) || ok
+		}
+		return ok
+	}
 	if FindAS(asn) < 0 || lib.Network[asn].ASPAEnabled {
 		return false
 	}
@@ -147,15 +167,23 @@ func revalidateRoutes() {
 		for prefix := range system.RIBTable {
 			for i := range system.RIBTable[prefix] {
 				route := &system.RIBTable[prefix][i]
-				if !route.Valid || route.Src == "LOCAL" ||
-					pki.RPKI.RouteOriginValidation(route.OriginAS, prefix) != pki.Invalid {
+				if route.ROAInvalid || route.Src == "LOCAL" {
+					continue
+				}
+				if pki.RPKI.RouteOriginValidation(route.OriginAS, prefix) == pki.Invalid {
+					LogAdd(fmt.Sprintf(
+						"[PKI] WITHDRAW AS%d route %s (origin AS%d is now INVALID)",
+						asn, prefix, route.OriginAS), 1)
+					
+				} else if pki.RPKI.ASProviderValidation(asn, route.Path) == pki.Invalid{
+					LogAdd(fmt.Sprintf(
+						"[PKI] WITHDRAW AS%d route: %s (route leak detected)",
+						asn, PathToStr(append([]int{asn},route.Path...))), 1)
+				} else {
 					continue
 				}
 				route.Valid = false
 				route.ROAInvalid = true
-				LogAdd(fmt.Sprintf(
-					"[ROA] WITHDRAW AS%d route %s (origin AS%d is now INVALID)",
-					asn, prefix, route.OriginAS), 1)
 			}
 		}
 		rebuildRoutingTable(system)
@@ -163,26 +191,26 @@ func revalidateRoutes() {
 }
 
 func rebuildRoutingTable(system *lib.AutonomousSystem) {
-	routingTable := make(map[string]*lib.Route)
-	for prefix, routes := range system.RIBTable {
+	var bestCandidate *lib.Route = nil
+	for prefix := range system.RIBTable {
 		bestIndex := -1
-		for i := range routes {
-			candidate := &routes[i]
+		for i := range system.RIBTable[prefix] {
+			candidate := &system.RIBTable[prefix][i]
 			if !candidate.Valid {
 				continue
 			}
 			if bestIndex < 0 ||
-				len(candidate.Path) < len(routes[bestIndex].Path) ||
-				(len(candidate.Path) == len(routes[bestIndex].Path) &&
-					candidate.Src == "HIJACK" && routes[bestIndex].Src != "HIJACK") {
+				len(candidate.Path) < len(bestCandidate.Path) ||
+				(len(candidate.Path) == len(bestCandidate.Path) &&
+					candidate.Src == "HIJACK" && bestCandidate.Src != "HIJACK") {
+				bestCandidate = candidate
 				bestIndex = i
 			}
 		}
 		if bestIndex >= 0 {
-			routingTable[prefix] = &routes[bestIndex]
+			system.RoutingTable[prefix] = bestCandidate
 		}
 	}
-	system.RoutingTable = routingTable
 }
 
 func recordRejectedRoute(targetASN int, route lib.Route) {
@@ -231,6 +259,36 @@ func ROAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
 		return false
 	default:
 		LogAdd(fmt.Sprintf("[ROA] NOTFOUND  %s (origin AS%d) — no covering ROA, accepting",
+			rt.Prefix.Representation, rt.OriginAS), 0)
+		return true
+	}
+}
+
+// ASPAValidate runs Autonomous Systen Provider Validation for an incoming
+// UPDATE before it is installed in a RIB.  Returns true if the route
+// may be installed.
+//
+//	Valid    -> accept
+//	NotFound -> accept (partial-deployment neutral), logged at INFO
+//	Invalid  -> reject, regardless of whether the origin AS is enrolled.
+func ASPAValidate(sourceASN, targetASN int, rt *lib.Route) bool {
+	if pki.RPKI == nil || !lib.ASPAEnabled {
+		return true
+	}
+	v := pki.RPKI.ASProviderValidation(targetASN,rt.Path)
+	switch v {
+	case pki.Valid:
+		LogAdd(fmt.Sprintf("[ASPA] VALID   AS%d -> AS%d  (origin AS%d)",
+			sourceASN, targetASN, rt.OriginAS), 3)
+		return true
+	case pki.Invalid:
+		recordRejectedRoute(targetASN, *rt)
+		LogAdd(fmt.Sprintf(
+			"[ASPA] INVALID — UPDATE REJECTED  AS%d -> AS%d  (origin AS%d not authorized)",
+			sourceASN, targetASN, rt.OriginAS), 2)
+		return false
+	default:
+		LogAdd(fmt.Sprintf("[ASPA] NOTFOUND  %s (origin AS%d) — no covering ROA, accepting",
 			rt.Prefix.Representation, rt.OriginAS), 0)
 		return true
 	}

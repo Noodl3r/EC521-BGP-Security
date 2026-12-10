@@ -10,6 +10,7 @@ import (
 	"bgpsim/pki"
 	"bgpsim/util"
 	"fmt"
+	"strings"
 )
 
 // ── ShowTopology ──────────────────────────────────────────────────────────────
@@ -27,14 +28,14 @@ func ShowTopology() {
 			lib.CYN + "[AS2 Regional ISP]" + lib.RST +
 			" ------ " +
 			lib.GRN + "[AS4 Enterprise-B]\n" + lib.RST +
-			"          |" + "                          " + "|\n" +
-			"          |" + "                          " + "|\n" +
-			lib.YLW + " [AS5 DataCenter/CDN]" + lib.RST + "----------------+\n" +
-			"               |" + "              	     " + "|\n" +
-			"               |" + "              	     " + "|\n" +
+			"          |" + "                          " + "|                    |\n" +
+			"          |" + "                          " + "|                    |\n" +
+			lib.YLW + " [AS5 DataCenter/CDN]" + lib.RST + "----------------+                    |\n" +
+			"               |" + "              	     " + "|                    |\n" +
+			"               |" + "              	     " + "|                    |\n" +
 			" " + lib.GRN + "[AS6 Enterprise-C]" + lib.RST +
 			" ------ " +
-			lib.MAG + "[AS7 University]\n\n" + lib.RST)
+			lib.MAG + "[AS7 University]" + lib.RST + " --------------+\n\n")
 
 	fmt.Printf(lib.BOLD + "  Direct eBGP Sessions:\n" + lib.RST)
 	for _, asn := range lib.SystemDisplayOrder {
@@ -52,9 +53,9 @@ func ShowTopology() {
 	fmt.Println()
 	fmt.Printf(lib.BOLD + "  AS Summary Table:\n\n" + lib.RST)
 	fmt.Printf(lib.CYN +
-		"  +--------+--------------------+------------+----------------------------+------+\n" +
-		"  |  ASN   | Name               | Router-ID  | Owned Prefixes             | PKI  |\n" +
-		"  +--------+--------------------+------------+----------------------------+------+\n" + lib.RST)
+		"  +--------+--------------------+------------+----------------------------+--------------+\n" +
+		"  |  ASN   | Name               | Router-ID  | Owned Prefixes             | PKI          |\n" +
+		"  +--------+--------------------+------------+----------------------------+--------------+\n" + lib.RST)
 
 	for _, asn := range lib.SystemDisplayOrder {
 		statusColor := lib.GRN
@@ -67,28 +68,36 @@ func ShowTopology() {
 			firstPfx = lib.Network[asn].Prefixes[0].Representation
 		}
 
-		pkiCell := lib.DIM + "  --" + lib.RST
+		var pkiStrings []string = nil
+		pkiCell := lib.DIM + " --         " + lib.RST
 		if lib.Network[asn].ROVEnabled {
-			pkiCell = lib.GRN + "RPKI" + lib.RST
+			pkiStrings = append(pkiStrings, "ROV")
 		}
+		if lib.Network[asn].ASPAEnabled {
+			pkiStrings = append(pkiStrings, "ASPA")
+		}
+		if pkiStrings != nil {
+			pkiCell = fmt.Sprintf("%s%-12s%s",lib.GRN,strings.Join(pkiStrings, ", "),lib.RST)
+		}
+
 		fmt.Printf(lib.CYN+"  | "+lib.RST+"%sAS%-4d%s"+lib.CYN+" | "+lib.RST+
 			"%-18s"+lib.CYN+" | "+lib.RST+"%-10s"+lib.CYN+" | "+lib.RST+
-			"%-26s"+lib.CYN+" | "+lib.RST+"%s"+lib.CYN+" |\n"+lib.RST,
+			"%-26s"+lib.CYN+" | "+lib.RST+"%-12s"+lib.CYN+" |\n"+lib.RST,
 			statusColor, asn, lib.RST,
 			lib.Network[asn].Name, lib.Network[asn].RID.Representation, firstPfx, pkiCell)
 		for p := 1; p < len(lib.Network[asn].Prefixes); p++ {
 			fmt.Printf(lib.CYN+
 				"  |        |                    |            | "+lib.RST+
-				"%-26s"+lib.CYN+" |      |\n"+lib.RST, lib.Network[asn].Prefixes[p].Representation)
+				"%-26s"+lib.CYN+" |              |\n"+lib.RST, lib.Network[asn].Prefixes[p].Representation)
 		}
 		if !lib.Network[asn].Alive {
 			fmt.Printf(lib.CYN +
 				"  |        |                    |            | " + lib.RED +
-				"** OFFLINE / BLACKHOLED ** " + lib.RST + lib.CYN + "|      |\n" + lib.RST)
+				"** OFFLINE / BLACKHOLED ** " + lib.RST + lib.CYN + "|              |\n" + lib.RST)
 		}
 	}
 	fmt.Printf(lib.CYN +
-		"  +--------+--------------------+------------+----------------------------+------+\n" + lib.RST)
+		"  +--------+--------------------+------------+----------------------------+--------------+\n" + lib.RST)
 }
 
 // ── ShowSessions ──────────────────────────────────────────────────────────────
@@ -178,6 +187,9 @@ func ShowRoutes() {
 						"%-5d"+lib.CYN+" |\n"+lib.RST,
 						rt.Prefix.Representation, util.PathToStr(rt.Path),
 						srcColor, rt.Src, lib.RST, rt.LocalPref)
+				}
+				if true {
+					continue
 				}
 				for _, rejected := range lib.Network[asn].RIBTable[prefix.Representation] {
 					if rejected.Valid || !rejected.ROAInvalid {
@@ -397,7 +409,7 @@ func ShowPKI() {
 				a.ASN, a.ProviderASN, a.Expires.Format("2006-01-02 15:04"))
 		}
 		fmt.Printf(lib.CYN +
-			"  +--------+---------------------+---------+-------------------+\n" + lib.RST)
+			"  +--------+--------------+-------------------+\n" + lib.RST)
 	}
 	fmt.Printf(lib.DIM + "\n  Verdicts: " + lib.RST +
 		lib.GRN + "VALID" + lib.RST + " = ROA authorizes origin  |  " +
