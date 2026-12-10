@@ -20,7 +20,7 @@ import (
 type Store struct {
 	CA    *x509.Certificate // trust-anchor root certificate
 	caKey *ecdsa.PrivateKey // CA signing key (never leaves the CA)
-	certs map[int]*Cert     // enrolled ASN -> private-key-holding cert
+	certs map[int][]*Cert     // enrolled ASN -> private-key-holding cert
 	roas  []*ROA            // published, verified ROAs
 	aspas []*ASPA           // published, verified ASPAs
 }
@@ -36,7 +36,7 @@ func NewStore() (*Store, error) {
 	return &Store{
 		CA:    ca,
 		caKey: key,
-		certs: make(map[int]*Cert),
+		certs: make(map[int][]*Cert),
 	}, nil
 }
 
@@ -50,9 +50,6 @@ func (s *Store) Enroll(asn int) (*Cert, error) {
 	if asn <= 0 || uint64(asn) > uint64(^uint32(0)) {
 		return nil, fmt.Errorf("pki: invalid ASN %d", asn)
 	}
-	if s.Enrolled(asn) {
-		return nil, fmt.Errorf("pki: AS%d is already enrolled", asn)
-	}
 	key, err := GenerateKey()
 	if err != nil {
 		return nil, err
@@ -64,10 +61,14 @@ func (s *Store) Enroll(asn int) (*Cert, error) {
 	publicCert := &Cert{
 		X509: cert.X509,
 		ASN:  cert.ASN,
-		Key:  cert.Key, // TODO: this should be nil, it was changed as a workaround for enrolling in ASPA and ROV separately
+		Key:  nil,
 		Pem:  cert.Pem,
 	}
-	s.certs[asn] = publicCert
+	if _, ok := s.certs[asn]; !ok {
+		s.certs[asn] = []*Cert{publicCert}
+	} else {
+		s.certs[asn] = append(s.certs[asn], publicCert)
+	}
 	return cert, nil
 }
 
@@ -77,8 +78,8 @@ func (s *Store) Enrolled(asn int) bool {
 	return ok
 }
 
-// Cert returns the key-holding certificate for asn (owner use only).
-func (s *Store) Cert(asn int) (*Cert, bool) {
+// Certs returns the key-holding certificate for asn (owner use only).
+func (s *Store) Certs(asn int) ([]*Cert, bool) {
 	c, ok := s.certs[asn]
 	return c, ok
 }

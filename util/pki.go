@@ -24,18 +24,18 @@ func InitializePKI() {
 // enrollAS issues a certificate to a and publishes one ROA per owned
 // prefix. It is called by EnableROV (menu option 13).
 func enrollAS_ROV(store *pki.Store, a *lib.AutonomousSystem) error {
-	var err error
-	cert, ok := store.Cert(a.ASN)
-	if !ok {
-		cert, err = store.Enroll(a.ASN)
-		if err != nil {
-			return err
-		}
-		a.KeyFP = cert.Fingerprint()
-		LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
-			a.ASN, a.KeyFP), 0)
+	if a.ROVEnabled {
+		LogAdd(fmt.Sprintf("[PKI] AS%d already has ROV enabled"), a.ASN)
+		return fmt.Errorf("AS%d already has ROV enabled", a.ASN)
 	}
-
+	cert, err := store.Enroll(a.ASN)
+	if err != nil {
+		return err
+	}
+	a.KeyFP = cert.Fingerprint()
+	LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
+		a.ASN, a.KeyFP), 0)
+	
 	a.ROVEnabled = true
 
 	for _, pfx := range a.Prefixes {
@@ -58,17 +58,17 @@ func enrollAS_ROV(store *pki.Store, a *lib.AutonomousSystem) error {
 // enrollAS issues a certificate to a and publishes one ROA per owned
 // prefix. It is called by EnableROV (menu option 13).
 func enrollAS_ASPA(store *pki.Store, a *lib.AutonomousSystem) error {
-	var err error
-	cert, ok := store.Cert(a.ASN)
-	if !ok {
-		cert, err = store.Enroll(a.ASN)
-		if err != nil {
-			return err
-		}
-		a.KeyFP = cert.Fingerprint()
-		LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
-			a.ASN, a.KeyFP), 0)
+	if a.ASPAEnabled {
+		LogAdd(fmt.Sprintf("[PKI] AS%d already has ASPA enabled"), a.ASN)
+		return fmt.Errorf("AS%d already has ASPA enabled", a.ASN)
 	}
+	cert, err := store.Enroll(a.ASN)
+	if err != nil {
+		return err
+	}
+	a.KeyFP = cert.Fingerprint()
+	LogAdd(fmt.Sprintf("[PKI] AS%d enrolled — certificate %s issued",
+		a.ASN, a.KeyFP), 0)	
 
 	a.ASPAEnabled = true
 
