@@ -1,6 +1,6 @@
 # EC521-BGP-Security
 
-Group Members : Dylan Sheehan, Kevin Wang
+Group Members : Dylan Sheehan, Kevin Wang, Evelyn Kammerer, Lina Park, Vanessa Namirembe
 
 A repo for an EC521 final project about BGP security. This repository includes
 an interactive, in-memory BGP topology simulation **with a working RPKI-style
